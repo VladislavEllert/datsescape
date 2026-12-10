@@ -1,0 +1,12 @@
+.claude/hooks/guard-bash.py
+.claude/hooks/guard-secrets.py
+.claude/hooks/session-start.py
+.claude/skills/final-check/SKILL.md
+.claude/skills/kickoff/SKILL.md
+.claude/skills/mb-defrag/SKILL.md
+.claude/skills/mb-update/SKILL.md
+.claude/skills/slovo/SKILL.md
+.claude/skills/transcribe/SKILL.md
+.claude/skills/transcribe/references/local-setup.md
+.claude/skills/transcribe/scripts/run.sh
+.claude/skills/transcribe/scripts/transcribe.py

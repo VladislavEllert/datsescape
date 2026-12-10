@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+*.transcribe.json
+.DS_Store
+.venv/
+__pycache__/
+*.pyc
+runs/
+logs/
