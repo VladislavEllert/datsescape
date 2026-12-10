@@ -1,7 +1,7 @@
 # Техника
 
 ## Стек
-Python 3.12+, requests, numpy; по необходимости scipy (`linear_sum_assignment`), ortools (CP-SAT, routing), optuna (подбор весов). Зависимости в `requirements.txt`, окружение `.venv`.
+Python 3.12+, requests, numpy, scipy (`linear_sum_assignment`), numba (BFS на больших сетках); по необходимости ortools (CP-SAT, routing), optuna (подбор весов). Зависимости в `requirements.txt`, окружение `.venv`.
 
 ## Архитектура
 Подробно — `docs/architecture.md`. Коротко:

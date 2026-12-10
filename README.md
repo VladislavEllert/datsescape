@@ -23,7 +23,7 @@ cp .env.example .env   # вписать токен (получить у капи
 | [docs/hackathon.md](docs/hackathon.md) | Регламент, расписание в MSK/UTC/CET/PT, чек-лист перед стартом |
 | [docs/architecture.md](docs/architecture.md) | Архитектура бота, ночной цикл, план на момент выхода API |
 | [docs/past-api-pattern.md](docs/past-api-pattern.md) | Как устроены API прошлых геймтонов (DatsBlack) |
-| [docs/knowledge/](docs/knowledge/README.md) | База знаний: тип задачи → алгоритм → библиотека, разбор источников |
+| [docs/knowledge/](docs/knowledge/README.md) | База знаний: тип задачи → алгоритм → библиотека, источники, прошлые геймтоны, ночной цикл, проверенные сниппеты (`snippets/*.py` запускаются как самотесты) |
 | `bot/core/` | Клиент API и запись тиков в `runs/` |
 | `bot/strategies/` | Общие алгоритмы (BFS/поиск пути на 2D/3D сетке) |
 | `bot/games/snake3d/` | Тренировочная игра: адаптер, стратегии, запуск |
