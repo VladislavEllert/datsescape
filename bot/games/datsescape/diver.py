@@ -40,8 +40,7 @@ from bot.games.datsescape.world import World, path_to
 DIVERS = 5
 LEAD_NEW_COST = 2       # ведущий: новая клетка против 1 за пройденную
 FOLLOW_NEW_COST = 10    # колонна: почти только по пройденным клеткам
-LEAD_SEARCH = 150
-LEAD_SEARCH_FAR = 600   # расширяем поиск, если ближний фронтир уводит от центра
+LEAD_SEARCH = 600      # дальний фронтир конкурирует с ближним даже при небольшом продвижении
 FOLLOW_SEARCH = 300
 CENTER_W = 6.0          # вес евклидова расстояния до центра при выборе фронтира
 SWEEP_NEAR = 20         # с какого расстояния до центра ищем выход
@@ -291,10 +290,6 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
                 if frontier is None:
                     frontier = world.frontier()
                 goal = _frontier_goal(world, m, cost, center, bad, frontier)
-                if is_lead and (goal is None or dc(goal) >= dc(m.pos)):
-                    parent, cost = world.dijkstra(m.pos, avoid=avoid_walk - {m.pos}, penalty=penalty,
-                                                  new_cost=LEAD_NEW_COST, max_cost=LEAD_SEARCH_FAR)
-                    goal = _frontier_goal(world, m, cost, center, bad, frontier)
                 if goal is None:
                     cand = [c for c in cost if c not in bad and c != m.pos]
                     if cand:
