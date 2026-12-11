@@ -112,7 +112,7 @@ class Sim:
                         cells.add(c)
                     elif c in self.walls:
                         walls.add(c)
-        return {"roundId": "sim", "turnNo": self.turn, "nextTurnIn": 1.0,
+        return {"roundId": "sim", "turnNo": self.turn, "nextTurnIn": 1.0, "size": [911, 911],
                 "mice": list(self.mice.values()), "cells": [list(c) for c in cells],
                 "walls": [list(c) for c in walls],
                 "coins": [[c[0], c[1], 1] for c in self.coins if c in cells], "moves": moves}

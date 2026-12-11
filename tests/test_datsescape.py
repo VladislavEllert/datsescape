@@ -237,3 +237,12 @@ def test_diver_walks_to_known_exit():
     w.exit_cells = {(5, 1)}
     cmds, _ = STRATEGIES["diver"](a, w, time.monotonic() + 0.5)
     assert cmds[0]["path"][-1] == [5, 1]
+
+
+def test_center_from_map_size():
+    # test-7: size 823 -> центр (411, 411); без size оценка уходила в (440, 440)
+    w = World()
+    w.update(parse_arena(RAW))
+    assert w.center() == (440, 440)
+    w.update(parse_arena({**RAW, "turnNo": 126, "size": [823, 823]}))
+    assert w.center() == (411, 411)

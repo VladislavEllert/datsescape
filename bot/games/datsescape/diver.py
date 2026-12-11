@@ -13,7 +13,7 @@
   Поэтому ныряют все пять: у колонны из трёх запас ≈ 6 люков, это ниже ожидаемых 7–8.
 
 Ход:
-1. Рывки только наборами, которые убивают (без буста: сыр нужен на лечение).
+1. Рывки: наборы на убийство и одиночные удары ≥30 (v6), без буста: сыр нужен на лечение.
 2. Мыши в стартовой зоне выходят из неё к центру.
 3. Лечение сыром при HP ≤ 50.
 4. Выход известен: монеты рядом (если хватает ходов), затем на клетку выхода.
@@ -194,7 +194,7 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
     occupied = {e.pos for e in arena.enemies} | {m.pos for m in arena.mice}
     in_spawn = {m.id for m in divers if world.in_spawn(m.id)}
 
-    # 1. рывки: только убийства, без буста
+    # 1. рывки: убийства и сильные одиночные удары, без буста
     options = []
     for m in divers:
         blocked = world.hazards | world.spawn
@@ -203,7 +203,9 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
         options += [o for o in _dash_options(m, arena, world, occupied, lanes, blocked)
                     if not o["boost"] and o["end"] not in ends]
     done: set = set()
-    for o in _plan_dashes(options, {m.id for m in divers}):
+    # v6: и одиночные удары ≥30 (бок/спина): в test-7 одиночный охотник шёл рядом с колонной
+    # десятки ходов и добил троих, а 2ae стоял у него за спиной с готовым рывком и не бил
+    for o in _plan_dashes(options, in_spawn):
         cmds.append(mouse_cmd(o["m"].id, path=o["path"], target=o["e"].id))
         done.add(o["m"].id)
         ends.add(o["end"])

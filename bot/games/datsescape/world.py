@@ -51,11 +51,17 @@ class World:
         self.exit_cells: set[Cell] = set()
         self.roles: dict[tuple[str, int], str] = {}  # (id мыши, ход появления в походе) -> роль
         self.leader: str | None = None      # ведущий колонны ныряльщиков
+        # v6: с test-7 сервер шлёт size [w, h]; карта зависит от числа команд (test-7: 823,
+        # центр (411, 411), а оценка без size давала (440, 440) — колонна шла мимо выхода)
+        self.size: tuple[int, int] | None = None
 
     def update(self, a: Arena) -> None:
         if a.round_id != self.round_id:
             self.round_id = a.round_id
             self.reset()
+        size = a.raw.get("size")
+        if isinstance(size, (list, tuple)) and len(size) >= 2 and int(size[0]) > 0 and int(size[1]) > 0:
+            self.size = (int(size[0]), int(size[1]))
         visible = set(a.cells)
         self.free |= visible
         self.walls |= set(a.walls)
@@ -188,6 +194,10 @@ class World:
         if self.exit:
             return self.exit
         if self._center:
+            return self._center
+        if self.size:
+            self._center = (self.size[0] // 2, self.size[1] // 2)
+            self._radius = min(self.size) / 2 - 12  # спавны на r ≈ size/2 − 12 (test-4, test-7)
             return self._center
         pts = self.free | self.walls
         if not pts:
