@@ -68,9 +68,11 @@ def play(api, strategy, rec, ticks: int, dry: bool) -> int:
                  alive=sum(s.alive for s in state.snakes), server_errors=server_errors,
                  move_turn=move_state.turn if move_state else None,
                  response=res.data)
-        if error:
+        if move_state is None:
             print(f"ошибка хода: {error} {server_errors or ''}")
             return 1
+        if server_errors:
+            print(f"ошибка команды на тике {move_state.turn}: {server_errors}")
 
         last_turn = move_state.turn
         played += 1
