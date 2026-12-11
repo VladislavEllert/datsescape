@@ -60,6 +60,11 @@ for i in $(seq 1 "$ITERATIONS"); do
   : > "$agent_result"
   if ! codex -a never exec --sandbox workspace-write -o "$agent_result" - < <(
     sed "s/\$GAME/$GAME/g" prompts/improve.md
+    if [[ "$GAME" == snake3d && "${SNAKE3D_OPTIMIZE:-0}" == 1 ]]; then
+      printf '\nТекущий режим Snake3D: улучшение стратегии. Используй историю запусков и выбери одну новую гипотезу по шагам выше.\n'
+    elif [[ "$GAME" == snake3d ]]; then
+      printf '\nТекущий режим Snake3D: контрольный запуск.\n'
+    fi
   ); then
     echo "Итерация $i пропущена: сбой Codex" >&2
     continue
