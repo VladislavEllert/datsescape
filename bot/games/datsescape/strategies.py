@@ -131,9 +131,38 @@ def _try_dash(m: Mouse, arena: Arena, world: World) -> dict | None:
         dmg = 0 if e.equipment.get("armor", 0) else _hit_damage(m.facing, e.facing)
         kill = dmg >= e.hp
         value = 15 * e.coins + (10 if kill else 0) + dmg / 10
-        if dmg and (kill or e.coins > 0) and (best is None or value > best[0]):
+        if dmg and (best is None or value > best[0]):
             best = (value, mouse_cmd(m.id, path=cells, target=e.id, boost=boost))
     return best[1] if best else None
+
+
+HUNT = False          # охота: поворот к врагу на линии и сближение (runner_hunt)
+HUNT_RADIUS = 14
+
+
+def _face_enemy(m: Mouse, arena: Arena, world: World) -> dict | None:
+    """Рывок готов, враг на прямой без стен в пределах дальности, но не перед головой:
+    поворачиваемся к нему, чтобы ударить следующим ходом."""
+    if m.dash_cooldown > 0:
+        return None
+    reach = 8 + 2 * m.equipment.get("boots", 0)
+    for e in sorted(arena.enemies, key=lambda e: abs(e.pos[0] - m.pos[0]) + abs(e.pos[1] - m.pos[1])):
+        if e.immunity > 1 or e.equipment.get("armor", 0):
+            continue
+        vx, vy = e.pos[0] - m.pos[0], e.pos[1] - m.pos[1]
+        if (vx and vy) or not (vx or vy):
+            continue
+        k = abs(vx) + abs(vy)
+        if k - 1 > reach:
+            continue
+        d = (vx // k, vy // k)
+        if any((m.pos[0] + d[0] * i, m.pos[1] + d[1] * i) in world.walls for i in range(1, k)):
+            continue
+        f = next(n for n, v in FACING.items() if v == d)
+        if f != m.facing:
+            return mouse_cmd(m.id, facing=f)
+        return None
+    return None
 
 
 def runner(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bool]:
@@ -157,10 +186,28 @@ def runner(arena: Arena, world: World, deadline: float) -> tuple[list[dict], boo
         if dash:
             cmds.append(dash)
             continue
+        if HUNT:
+            turn = _face_enemy(m, arena, world)
+            if turn:
+                cmds.append(turn)
+                ends.add(m.pos)
+                continue
         parent, dist = world.bfs(m.pos, avoid=avoid - {m.pos})
         bad = occupied - {m.pos} | blocked | ends | taken
         cap = _capacity(m)
         goal = None
+        if HUNT and m.dash_cooldown <= 1 and not world.exit:
+            prey = [e for e in arena.enemies if e.pos in dist and dist[e.pos] <= HUNT_RADIUS
+                    and e.immunity <= 1 and not e.equipment.get("armor", 0)]
+            if prey:
+                e = min(prey, key=lambda e: dist[e.pos] - 3 * e.coins + e.hp / 25)
+                path = path_to(parent, e.pos)[: m.speed]
+                while path and (path[-1] in occupied or path[-1] in ends):
+                    path.pop()
+                if path:
+                    ends.add(path[-1])
+                    cmds.append(mouse_cmd(m.id, path=path))
+                    continue
         if world.exit and world.exit in dist:
             near_loot = [c for c in loot if c in dist and dist[c] <= 15 and c not in bad]
             if m.coins < cap and near_loot and turns_left > dist[world.exit] // max(1, m.speed) + 20:
@@ -199,3 +246,17 @@ def runner(arena: Arena, world: World, deadline: float) -> tuple[list[dict], boo
 
 
 STRATEGIES["runner"] = runner
+
+
+def runner_hunt(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bool]:
+    """v3: runner + охота. Test-2: очки дают только убийства (никто не сдал монету),
+    лидер Hydra 102 убийства; у нас 6 рывков на 229 врагов в 9 клетках."""
+    global HUNT
+    HUNT = True
+    try:
+        return runner(arena, world, deadline)
+    finally:
+        HUNT = False
+
+
+STRATEGIES["runner_hunt"] = runner_hunt
