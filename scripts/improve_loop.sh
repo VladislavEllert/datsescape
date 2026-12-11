@@ -32,7 +32,12 @@ retry_temporary_failure() {
 
 play_and_score() {
   local strategy="$1" output run_dir
-  output=$("$PY" -m "bot.games.$GAME.run" --strategy "$strategy" --ticks "$PLAY_TICKS" | tee /dev/stderr) || return
+  local status=0
+  output=$("$PY" -m "bot.games.$GAME.run" --strategy "$strategy" --ticks "$PLAY_TICKS") || status=$?
+  printf '%s\n' "$output" >&2
+  if ((status != 0)); then
+    return "$status"
+  fi
   run_dir=$(sed -n 's/^run: //p' <<< "$output")
   "$PY" - "$run_dir" "$GAME" "$strategy" "$PLAY_TICKS" <<'EOF'
 import sys
