@@ -41,7 +41,7 @@ DIVERS = 5
 LEAD_NEW_COST = 3       # ведущий: новая клетка против 1 за пройденную
 FOLLOW_NEW_COST = 10    # колонна: почти только по пройденным клеткам
 LEAD_SEARCH = 150
-LEAD_SEARCH_FAR = 600   # фронтира рядом нет (тупик) — ищем дальше
+LEAD_SEARCH_FAR = 600   # расширяем поиск, если ближний фронтир уводит от центра
 FOLLOW_SEARCH = 300
 CENTER_W = 4.0          # вес евклидова расстояния до центра при выборе фронтира (bench.sim: 1–6, лучше 4)
 SWEEP_NEAR = 20         # с какого расстояния до центра ищем выход
@@ -288,7 +288,7 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
                 if frontier is None:
                     frontier = world.frontier()
                 goal = _frontier_goal(world, m, cost, center, bad, frontier)
-                if goal is None and is_lead:
+                if is_lead and (goal is None or dc(goal) >= dc(m.pos)):
                     parent, cost = world.dijkstra(m.pos, avoid=avoid_walk - {m.pos}, penalty=penalty,
                                                   new_cost=LEAD_NEW_COST, max_cost=LEAD_SEARCH_FAR)
                     goal = _frontier_goal(world, m, cost, center, bad, frontier)
