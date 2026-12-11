@@ -15,6 +15,8 @@ from bot.games.snake3d.api import Snake3DApi
 from bot.games.snake3d.strategies import STRATEGIES
 
 TICK_BUDGET = 0.6  # доля оставшегося времени тика на расчёт
+TEMPORARY_FAILURE = 75
+RECOVERY_DELAYS = (5, 15, 30)
 
 
 def main() -> int:
@@ -38,6 +40,8 @@ def main() -> int:
 def play(api, strategy, rec, ticks: int, dry: bool) -> int:
     played = 0
     last_turn = None
+    state_failures = 0
+    uncertain_moves = 0
     while ticks == 0 or played < ticks:
         res, state = api.move({})
         snapshot_at = time.monotonic()
@@ -45,7 +49,16 @@ def play(api, strategy, rec, ticks: int, dry: bool) -> int:
                  api_ms=round(res.elapsed_ms, 1), response=res.data)
         if state is None:
             print(f"нет состояния: {res.status} {res.error} {str(res.data)[:500]}")
-            return 1
+            if res.status == 400 and isinstance(res.data, dict) and res.data.get("errCode") == 23:
+                return TEMPORARY_FAILURE
+            if res.status != 0:
+                return 1
+            if state_failures == len(RECOVERY_DELAYS):
+                return TEMPORARY_FAILURE
+            time.sleep(RECOVERY_DELAYS[state_failures])
+            state_failures += 1
+            continue
+        state_failures = 0
         if dry:
             print(f"ok: size={state.size} turn={state.turn} snakes={len(state.snakes)} "
                   f"food={len(state.food)} points={state.points}")
@@ -70,7 +83,15 @@ def play(api, strategy, rec, ticks: int, dry: bool) -> int:
                  response=res.data)
         if move_state is None:
             print(f"ошибка хода: {error} {server_errors or ''}")
-            return 1
+            if res.status != 0:
+                return 1
+            if ticks or uncertain_moves == len(RECOVERY_DELAYS):
+                return TEMPORARY_FAILURE
+            last_turn = state.turn
+            time.sleep(RECOVERY_DELAYS[uncertain_moves])
+            uncertain_moves += 1
+            continue
+        uncertain_moves = 0
         if server_errors:
             print(f"ошибка команды на тике {move_state.turn}: {server_errors}")
 

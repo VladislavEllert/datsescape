@@ -9,9 +9,26 @@ cd "$(dirname "$0")/.."
 GAME="${GAME:-snake3d}"
 PLAY_TICKS="${PLAY_TICKS:-300}"
 ITERATIONS="${ITERATIONS:-20}"
+RECOVERY_WAIT_SECONDS="${RECOVERY_WAIT_SECONDS:-60}"
 PY=".venv/bin/python"
 mkdir -p runs
 [ -f runs/leaderboard.md ] || printf "# Leaderboard\n\nЧемпион: greedy\n\n| дата | гипотеза | очки/тик кандидата | очки/тик чемпиона | решение |\n|---|---|---|---|---|\n" > runs/leaderboard.md
+
+retry_temporary_failure() {
+  local status
+  for attempt in 1 2 3; do
+    if "$@"; then
+      return 0
+    else
+      status=$?
+    fi
+    if [[ "$status" != 75 || "$attempt" == 3 ]]; then
+      return "$status"
+    fi
+    echo "Временный сбой, повтор через $RECOVERY_WAIT_SECONDS с" >&2
+    sleep "$RECOVERY_WAIT_SECONDS" || return
+  done
+}
 
 play_and_score() {
   local strategy="$1" output run_dir
@@ -32,21 +49,31 @@ print(row["points_per_tick"])
 EOF
 }
 
-"$PY" -m "bot.games.$GAME.run" --dry
+retry_temporary_failure "$PY" -m "bot.games.$GAME.run" --dry
 
 agent_result=$(mktemp)
 trap 'rm -f "$agent_result"' EXIT
 
+completed=0
 for i in $(seq 1 "$ITERATIONS"); do
   echo "=== итерация $i"
   : > "$agent_result"
-  codex -a never exec --sandbox workspace-write -o "$agent_result" - < <(
+  if ! codex -a never exec --sandbox workspace-write -o "$agent_result" - < <(
     sed "s/\$GAME/$GAME/g" prompts/improve.md
-  )
+  ); then
+    echo "Итерация $i пропущена: сбой Codex" >&2
+    continue
+  fi
   hypothesis=$(tr '\n|' ' /' < "$agent_result")
-  c=$(play_and_score candidate)
-  g=$(play_and_score greedy)
+  if ! c=$(retry_temporary_failure play_and_score candidate) ||
+     ! g=$(retry_temporary_failure play_and_score greedy); then
+    echo "Итерация $i пропущена: нет полного замера" >&2
+    continue
+  fi
   echo "candidate=$c champion=$g"
   result=$(awk -v c="$c" -v g="$g" 'BEGIN{print (c>g+0.05*(g<0?-g:g))?"принят":"отклонён"}')
   printf '| %s | %s | %s | %s | %s |\n' "$(date +'%F %H:%M')" "$hypothesis" "$c" "$g" "$result" >> runs/leaderboard.md
+  completed=$((completed + 1))
 done
+echo "Полных сравнений: $completed из $ITERATIONS"
+((completed > 0))
