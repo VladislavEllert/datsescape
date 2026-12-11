@@ -59,6 +59,8 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int) -> int:
     last_sent: tuple[str, int] | None = None
     while turns == 0 or played < turns:
         res, a = api.arena()
+        if a is None and res.status == 200:
+            print(f"арена не разобрана: {str(res.data)[:300]}")
         got_at = time.monotonic()
         if a is None:
             code = res.data.get("errCode") if isinstance(res.data, dict) else None
@@ -66,7 +68,10 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int) -> int:
             print(f"нет арены: {res.status} {str(res.data)[:300]}")
             time.sleep(NO_GAME_SLEEP if code == NO_GAME else 1.0)
             continue
-        world.update(a)
+        try:
+            world.update(a)
+        except Exception as e:  # кривое поле не должно ронять бота посреди раунда
+            print(f"world.update упал: {e!r}")
         if (a.round_id, a.turn) == last_sent:
             # ход ещё не сменился: ждём его начала с небольшим запасом
             time.sleep(max(0.05, a.next_turn_in + 0.05))
@@ -76,7 +81,11 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int) -> int:
         logs = api.logs().data if invalid else None
 
         deadline = got_at + max(0.1, a.next_turn_in * TURN_BUDGET)
-        cmds, recall = strategy(a, world, deadline)
+        try:
+            cmds, recall = strategy(a, world, deadline)
+        except Exception as e:
+            print(f"стратегия упала на ходу {a.turn}: {e!r}")
+            cmds, recall = [], False
         calc_ms = (time.monotonic() - got_at) * 1000
         mres = api.move(a.round_id, a.turn, cmds, recall=recall)
         errors = mres.data.get("errors") if isinstance(mres.data, dict) else None

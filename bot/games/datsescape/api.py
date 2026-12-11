@@ -91,7 +91,8 @@ def _mouse(d: dict) -> Mouse:
 
 def parse_arena(d: dict) -> Arena:
     def amounts(key: str) -> dict[Cell, int]:
-        return {(int(x), int(y)): int(a) for x, y, a in (d.get(key) or [])}
+        # Документация обещает [x, y, amount], живой сервер 11.12 шлёт [x, y]: тогда amount = 1.
+        return {(int(v[0]), int(v[1])): int(v[2]) if len(v) > 2 else 1 for v in (d.get(key) or [])}
 
     bags = []
     for b in d.get("bags") or []:
@@ -146,8 +147,13 @@ class DatsEscapeApi:
 
     def arena(self) -> tuple[ApiResult, Arena | None]:
         res = self.client.get("/api/arena")
-        ok = res.status == 200 and isinstance(res.data, dict)
-        return res, parse_arena(res.data) if ok else None
+        if res.status != 200 or not isinstance(res.data, dict):
+            return res, None
+        try:
+            return res, parse_arena(res.data)
+        except (TypeError, ValueError, KeyError, IndexError) as e:
+            res.error = f"parse_arena: {e!r}"
+            return res, None
 
     def move(self, round_id: str, turn: int, mice: list[dict], recall: bool = False) -> ApiResult:
         body: dict[str, Any] = {"roundId": round_id, "turnNo": turn, "mice": mice}
