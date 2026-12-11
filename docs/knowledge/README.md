@@ -6,6 +6,7 @@
 
 | Файл | Когда открывать |
 |---|---|
+| `datsescape-scope.md` | начинать отсюда: что из базы берём под DatsEscape, порядок внедрения, чужие решения, вопросы к тестовому серверу |
 | `pathfinding.md` | движение по сетке 2D/3D/гекс, много юнитов, опасность, замеры скорости |
 | `assignment-and-routing.md` | кого куда послать, маршруты по нескольким целям, LP/MIP/CP-SAT |
 | `search-and-games.md` | жадность vs beam vs MCTS vs minimax, Voronoi, flood fill, тайм-менеджмент тика |
