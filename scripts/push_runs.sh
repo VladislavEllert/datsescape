@@ -8,10 +8,13 @@
 set -u
 cd "$(dirname "$0")/.."
 
-push_once() {
+fetch_tags() {
   # Теги итераций могут ставиться и на другой машине (Codex Андрея, docs/handoff.md):
   # супервизор выбирает последний тег v* локально, поэтому подтягиваем их перед каждым раундом.
   git fetch -q --tags origin || echo "$(date '+%H:%M:%S') runs: git fetch не прошёл"
+}
+
+push_once() {
   for f in runs/*/ticks.jsonl; do
     [ -s "$f" ] || continue
     gzip -c "$f" > "$f.gz.tmp" && mv "$f.gz.tmp" "$f.gz"
@@ -28,7 +31,11 @@ push_once() {
 }
 
 if [ "${1:-}" = "" ]; then
-  push_once
+  # Вызов из супервизора между раундами: раунды идут без паузы, а штраф за стоянку в спавне
+  # начинается с 11-го хода. Поэтому синхронно только теги (нужны для выбора версии),
+  # а сжатие и пуш логов уходят в фон, чтобы бот стартовал сразу.
+  fetch_tags
+  push_once &
 else
-  while true; do push_once; sleep "$1"; done
+  while true; do fetch_tags; push_once; sleep "$1"; done
 fi
