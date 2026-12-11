@@ -305,8 +305,12 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
                             ends.add(m.pos)
                         continue
             else:
-                goal = lead_goal if lead_goal in cost else min(
-                    cost, key=lambda c: cost[c] + 4 * (abs(c[0] - lead_goal[0]) + abs(c[1] - lead_goal[1])))
+                # Короткий путь к колонне может быть выгоднее обхода до клетки ведущей.
+                goal = min(
+                    (c for c in cost if c != m.pos and c not in bad),
+                    key=lambda c: cost[c] + 4 * (abs(c[0] - lead_goal[0]) + abs(c[1] - lead_goal[1])),
+                    default=m.pos,
+                )
         if goal is not None and path is None:
             if goal in loot or goal in exits:
                 taken.add(goal)
