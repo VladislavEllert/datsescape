@@ -100,6 +100,12 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int, exit_on_round_
             print(f"стратегия упала на ходу {a.turn}: {e!r}")
             cmds, recall = [], False
         calc_ms = (time.monotonic() - got_at) * 1000
+        if not cmds and not recall:
+            # пустой ход сервер отклоняет («empty command»): не тратим запрос
+            last_sent = (a.round_id, a.turn)
+            last_cmds = []
+            time.sleep(max(0.0, a.next_turn_in - (time.monotonic() - got_at) + 0.05))
+            continue
         mres = api.move(a.round_id, a.turn, cmds, recall=recall)
         errors = mres.data.get("errors") if isinstance(mres.data, dict) else None
         rec.tick(kind="tick", round=a.round_id, turn=a.turn, calc_ms=round(calc_ms, 1),
