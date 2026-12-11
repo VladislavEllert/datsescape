@@ -119,6 +119,12 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int, exit_on_round_
         played += 1
         if mres.error or errors:
             print(f"turn {a.turn}: ход отклонён {mres.status} {errors}")
+            # отказ всего запроса не из-за опоздания: если в нём были рывки, дальше только
+            # прямые (рывок с поворотом — наше толкование правил, v4)
+            if errors and any("target" in c for c in cmds) and not any(
+                    "turn" in str(e) or "empty" in str(e) for e in errors):
+                world.no_bent_dash = True
+                print("рывки с поворотом отключены до конца раунда")
         if played % 20 == 0:
             print(f"turn={a.turn} mice={len(a.mice)} carried={sum(m.coins for m in a.mice)} "
                   f"known={len(world.free)} calc={calc_ms:.0f}ms")

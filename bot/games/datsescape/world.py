@@ -4,11 +4,16 @@
 """
 from __future__ import annotations
 
+import heapq
 from collections import deque
 
 import numpy as np
 
 from bot.games.datsescape.api import STEPS, Arena, Cell
+
+
+MIN_MAP_SIZE = 880
+BALL_MEMORY = 3
 
 
 class World:
@@ -30,6 +35,17 @@ class World:
         self.last_pos: dict[str, Cell] = {}
         self.turn = 0
         self._center: Cell | None = None
+        self._radius: float | None = None
+        # v4: клетки, по которым уже прошла мышь (наша или чужая) и не попала в люк.
+        # Тест 11.12: на них люк 0,1–0,3% на шаг против 1,0–1,2% на новых клетках.
+        self.safe: set[Cell] = set()
+        self.first_seen: dict[str, tuple[int, Cell]] = {}  # id мыши -> (ход, клетка) появления
+        self.mouse_seen: dict[str, tuple[int, Cell]] = {}  # id мыши -> (ход, клетка) последний раз
+        self.left_spawn: set[str] = set()   # наши мыши, уже вышедшие из стартовой зоны
+        self.own_spawn: set[Cell] = set()   # клетки нашей стартовой зоны (снаружи не войти)
+        self.enemy_trail: dict[Cell, int] = {}  # где видели врагов -> последний ход
+        self.no_bent_dash = False           # сервер отверг рывок с поворотом: только прямые
+        self.balls_seen: list[tuple[int, Cell, str]] = []  # (ход, клетка, направление) шаров
 
     def update(self, a: Arena) -> None:
         if a.round_id != self.round_id:
@@ -50,6 +66,10 @@ class World:
                 p = ev["position"]
                 self.hazards.add((int(p[0]), int(p[1])))
         self.turn = a.turn
+        # шары, ушедшие из обзора, ещё катятся: помним 3 хода (test-2..4: 39 из 68 ударов
+        # шаром пришли от шаров, которых в прошлом ходу не было видно)
+        self.balls_seen = [b for b in self.balls_seen if a.turn - b[0] <= BALL_MEMORY]
+        self.balls_seen += [(a.turn, b.pos, b.facing) for b in a.balls]
         alive_ids = {m.id for m in a.mice}
         moves = {mv.get("mouseId"): mv for mv in a.moves}
         for mid, pos in self.last_pos.items():
@@ -66,17 +86,68 @@ class World:
         for m in a.mice:
             self.free.add(m.pos)
             self.visits[m.pos] = self.visits.get(m.pos, 0) + 1
+            # id мышей переиспользуются в следующем походе: скачок дальше, чем можно пройти
+            # (рывок ≤ 13, телепорт ≤ 10 клеток за ход), значит новый поход со спавна
+            seen = self.mouse_seen.get(m.id)
+            if seen and abs(m.pos[0] - seen[1][0]) + abs(m.pos[1] - seen[1][1]) > max(15, 13 * (a.turn - seen[0])):
+                self.first_seen.pop(m.id, None)
+                self.left_spawn.discard(m.id)
+            self.mouse_seen[m.id] = (a.turn, m.pos)
+            first = self.first_seen.setdefault(m.id, (a.turn, m.pos))
+            if m.immunity > 0 or abs(m.pos[0] - first[1][0]) + abs(m.pos[1] - first[1][1]) > 10:
+                self.left_spawn.add(m.id)
+            if m.id not in self.left_spawn:
+                self.own_spawn.add(m.pos)
+            else:
+                self.safe.add(m.pos)
+        walked = {str(d.get("id")): d.get("walked") or [] for d in a.raw.get("enemy") or []}
         for e in a.enemies:
             if e.immunity >= 4:  # только что вышел из спавна: точка у края карты
                 self.edge_pts.add(e.pos)
+            self.enemy_trail[e.pos] = a.turn
+            for c in walked.get(e.id, [])[:-1]:  # последняя клетка может быть люком, на котором он встал
+                self.safe.add((int(c[0]), int(c[1])))
+        self.safe -= self.hazards
         if a.mice and not self.edge_pts:
             self.edge_pts.add(a.mice[0].pos)
         self._center = None
 
     def note_moves(self, moves: list[dict], last_cmds: list[dict]) -> None:
         """Путь обрезан о стену/спавн: клетка сразу после пройденных шагов непроходима.
-        Спавн выглядит как обычная клетка в cells[], узнать его можно только так."""
-        paths = {c["id"]: c.get("path") or [] for c in last_cmds if "target" not in c}
+        Спавн выглядит как обычная клетка в cells[], узнать его можно только так.
+
+        Люк и телепорт сервер сообщает не в trapEvents (там только шары), а в moves[].reason:
+        trap — мышь встала на люк (клетка = position), teleport — клетка входа = path[steps-1].
+        Пройденные без происшествий клетки пути записываем в safe."""
+        for c in last_cmds:
+            if "target" in c and len(c.get("path") or []) > 1:
+                p = c["path"]
+                bent = len({p[i][0] - p[i - 1][0] for i in range(1, len(p))} |
+                           {10 + p[i][1] - p[i - 1][1] for i in range(1, len(p))}) > 2
+                mv = next((m for m in moves if m.get("mouseId") == c["id"]), None)
+                if bent and mv and mv.get("reason") == "invalid":
+                    self.no_bent_dash = True
+        all_paths = {c["id"]: [(int(q[0]), int(q[1])) for q in (c.get("path") or [])]
+                     for c in last_cmds}
+        for mv in moves:
+            path = all_paths.get(mv.get("mouseId")) or []
+            k = int(mv.get("steps", 0) or 0)
+            reason = mv.get("reason")
+            hit = None
+            if reason == "trap" and mv.get("position"):
+                hit = (int(mv["position"][0]), int(mv["position"][1]))
+            elif reason == "teleport" and 0 < k <= len(path):
+                hit = path[k - 1]
+            if hit:
+                self.hazards.add(hit)
+                self.safe.discard(hit)
+            if reason not in ("invalid", "dead"):
+                for c in path[:k]:
+                    if c != hit:
+                        self.safe.add(c)
+        # у рывка последняя клетка — цель, в неё мышь не входит
+        paths = {c["id"]: (c.get("path") or [])[:-1] if "target" in c else c.get("path") or []
+                 for c in last_cmds}
         for mv in moves:
             reason, path = mv.get("reason"), paths.get(mv.get("mouseId"))
             if reason == "collision" and path:
@@ -102,21 +173,63 @@ class World:
         if not pts:
             return None
         c = None
+        self._radius = None
         if len(self.edge_pts) >= 3:
             P = np.array(sorted(self.edge_pts), dtype=float)
             if np.ptp(P[:, 0]) + np.ptp(P[:, 1]) > 150:  # дуга достаточно длинная для оценки
                 A = np.c_[2 * P, np.ones(len(P))]
                 cx, cy, k = np.linalg.lstsq(A, (P ** 2).sum(1), rcond=None)[0]
                 r = float(np.sqrt(max(0.0, k + cx * cx + cy * cy)))
-                if 100 < r < 2000:
+                xs = [p[0] for p in pts]
+                ys = [p[1] for p in pts]
+                span = max(max(xs) - min(xs), max(ys) - min(ys))
+                # короткая дуга даёт ложный малый круг (test-3: R=214 при карте R≈438):
+                # круг должен вмещать уже известную часть карты
+                if 150 < r < 2000 and 2 * r >= 0.8 * span:
                     c = (int(round(cx)), int(round(cy)))
+                    self._radius = r
         if c is None:
             xs = [p[0] for p in pts]
             ys = [p[1] for p in pts]
-            size = max(max(xs), max(ys)) + 1
+            # тесты 11.12: карты ~900×900 (R ≈ 420–440), спавн у края; пока видно только
+            # окрестность спавна, известные координаты занижают размер карты
+            size = max(max(xs), max(ys), MIN_MAP_SIZE) + 1
             c = (size // 2, size // 2)
         self._center = c
         return c
+
+    def radius(self) -> float | None:
+        """Радиус карты по окружности спавнов (None, пока точек мало)."""
+        self.center()
+        return self._radius
+
+    def in_spawn(self, mid: str) -> bool:
+        return mid not in self.left_spawn
+
+    def dijkstra(self, start: Cell, avoid: set[Cell] | None = None, new_cost: int = 3,
+                 max_cost: int = 120) -> tuple[dict[Cell, Cell | None], dict[Cell, int]]:
+        """Кратчайшие пути по известным клеткам: шаг на safe-клетку стоит 1, на непроверенную
+        new_cost (там могут быть скрытые люки). Поиск обрезан по max_cost."""
+        avoid = avoid or set()
+        parent: dict[Cell, Cell | None] = {start: None}
+        cost = {start: 0}
+        heap = [(0, start)]
+        free, safe = self.free, self.safe
+        while heap:
+            d, p = heapq.heappop(heap)
+            if d > cost[p]:
+                continue
+            for dx, dy in STEPS:
+                n = (p[0] + dx, p[1] + dy)
+                if n not in free or n in avoid:
+                    continue
+                nd = d + (1 if n in safe else new_cost)
+                if nd > max_cost or nd >= cost.get(n, 1 << 30):
+                    continue
+                cost[n] = nd
+                parent[n] = p
+                heapq.heappush(heap, (nd, n))
+        return parent, cost
 
     def frontier(self) -> set[Cell]:
         """Известные проходимые клетки, у которых есть неизвестный сосед."""

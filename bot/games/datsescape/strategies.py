@@ -74,24 +74,35 @@ from bot.games.datsescape.api import FACING  # noqa: E402
 COIN_DETOUR = 25      # насколько далеко отклоняемся за монетой, пока выход не найден
 CENTER_WEIGHT = 1.0   # вес расстояния до центра при выборе фронтира
 ROUND_TURNS = 900
+BALL_REACH = 7        # шар 6 клеток за ход + 1 запаса (v2–v3 считали 5)
 
 
 def _ball_lanes(arena: Arena, world: World) -> set:
-    """Клетки, которые шар может пересечь за этот ход (4 клетки вперёд, с отскоком)."""
+    """Клетки, которые шар может пересечь за этот ход, с отскоком от стен.
+    Организаторы 11.12: шар катится 6 клеток за ход (не 4, как в PDF); берём 7 с запасом.
+    Шары из памяти (видели 1–3 хода назад) сначала докатываем до текущего хода.
+    Неактивный шар (только что ударил) тоже катится, поэтому учитываем все."""
     lanes = set()
-    for b in arena.balls:
-        if not b.active:
+    now = [(arena.turn, b.pos, b.facing) for b in arena.balls]
+    old = [b for b in world.balls_seen if b[0] < arena.turn]
+    for t0, pos, facing in now + old:
+        dx, dy = FACING.get(facing, (0, 0))
+        if not (dx or dy):
             continue
-        dx, dy = FACING.get(b.facing, (0, 0))
-        p = b.pos
-        lanes.add(p)
-        for _ in range(5):
+        p = pos
+        skip = (arena.turn - t0) * 6
+        for i in range(skip + BALL_REACH):
             n = (p[0] + dx, p[1] + dy)
             if n in world.walls:
                 dx, dy = -dx, -dy
                 n = (p[0] + dx, p[1] + dy)
+                if n in world.walls:
+                    break
             p = n
-            lanes.add(p)
+            if i >= skip - 1:
+                lanes.add(p)
+        if not skip:
+            lanes.add(pos)
     return lanes
 
 
@@ -260,3 +271,9 @@ def runner_hunt(arena: Arena, world: World, deadline: float) -> tuple[list[dict]
 
 
 STRATEGIES["runner_hunt"] = runner_hunt
+
+
+# v4: охота на внешнем кольце, рывки с поворотом, обход непроверенных клеток (hunter.py)
+from bot.games.datsescape.hunter import hunter  # noqa: E402
+
+STRATEGIES["hunter"] = hunter

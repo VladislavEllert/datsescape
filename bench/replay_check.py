@@ -3,7 +3,7 @@
 
     python -m bench.replay_check [--strategy runner] [--runs 3]
 
-Готово, когда bad_paths == 0, errors == 0 и max_ms заметно меньше хода (1500 мс).
+Готово, когда bad_paths == 0, bad_dash == 0, errors == 0 и max_ms заметно меньше хода (1500 мс).
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from bench.round_summary import load
-from bot.games.datsescape.api import parse_arena
+from bot.games.datsescape.api import FACING, parse_arena
 from bot.games.datsescape.strategies import STRATEGIES
 from bot.games.datsescape.world import World
 
@@ -26,6 +26,7 @@ def main() -> int:
     strategy = STRATEGIES[args.strategy]
     runs = sorted(Path("runs").glob("*datsescape*"))[-args.runs:]
     world, last, n, bad, errors, max_ms, dashes = World(), [], 0, 0, 0, 0.0, 0
+    bad_dash = bent = kill_dash = 0
     for run in runs:
         _, rows = load(run)
         for t in rows:
@@ -53,11 +54,27 @@ def main() -> int:
                 if len(p) - 1 > limit or any(abs(p[i][0] - p[i + 1][0]) + abs(p[i][1] - p[i + 1][1]) != 1
                                              for i in range(len(p) - 1)):
                     bad += 1
-                dashes += "target" in c
+                if "target" in c:
+                    dashes += 1
+                    m = next(m for m in a.mice if m.id == c["id"])
+                    e = next((e for e in a.enemies if e.id == c["target"]), None)
+                    d = FACING[m.facing]
+                    # рывок: цель видна этой мышью, путь кончается клеткой цели,
+                    # последний шаг (в клетку цели) совпадает с направлением головы
+                    if (e is None or m.id not in e.seen_by or p[-1] != e.pos
+                            or (p[-1][0] - p[-2][0], p[-1][1] - p[-2][1]) != d):
+                        bad_dash += 1
+                    if len({(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]) for i in range(len(p) - 1)}) > 1:
+                        bent += 1
+                    if e is not None:
+                        same = m.facing == e.facing
+                        opp = d == (-FACING[e.facing][0], -FACING[e.facing][1])
+                        kill_dash += (50 if same else 20 if opp else 30) >= e.hp
             last, n = cmds, n + 1
     print(json.dumps({"strategy": args.strategy, "runs": [r.name for r in runs], "turns": n,
-                      "bad_paths": bad, "errors": errors, "dash_cmds": dashes, "max_ms": round(max_ms, 1)}))
-    return 1 if bad or errors else 0
+                      "bad_paths": bad, "bad_dash": bad_dash, "errors": errors, "dash_cmds": dashes,
+                      "bent_dash": bent, "kill_dash_single": kill_dash, "max_ms": round(max_ms, 1)}))
+    return 1 if bad or bad_dash or errors else 0
 
 
 if __name__ == "__main__":
