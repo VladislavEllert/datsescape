@@ -31,25 +31,28 @@ retry_temporary_failure() {
 }
 
 play_and_score() {
-  local strategy="$1" output run_dir
+  local strategy="$1" archive="$2" output run_dir
+  cmp -s "bot/games/$GAME/strategies.py" "$archive/strategies.py" || return 1
   local status=0
   output=$("$PY" -m "bot.games.$GAME.run" --strategy "$strategy" --ticks "$PLAY_TICKS") || status=$?
   printf '%s\n' "$output" >&2
   if ((status != 0)); then
     return "$status"
   fi
+  cmp -s "bot/games/$GAME/strategies.py" "$archive/strategies.py" || return 1
   run_dir=$(sed -n 's/^run: //p' <<< "$output")
-  "$PY" - "$run_dir" "$GAME" "$strategy" "$PLAY_TICKS" <<'EOF'
+  "$PY" - "$run_dir" "$GAME" "$strategy" "$PLAY_TICKS" "$archive" <<'EOF'
 import sys
 from pathlib import Path
 
 from bench.report import summarize
 
-run_dir, game, strategy, ticks = sys.argv[1:]
+run_dir, game, strategy, ticks, archive = sys.argv[1:]
 row = summarize(Path(run_dir)) if run_dir else None
 if (not row or row["game"] != game or row["strategy"] != strategy
         or row["ticks"] != int(ticks) or row["errors"]):
     sys.exit(f"Нет полного замера: {run_dir}")
+(Path(archive) / f"{strategy}.run").write_text(f"{run_dir}\n", encoding="utf-8")
 print(row["points_per_tick"])
 EOF
 }
@@ -75,14 +78,20 @@ for i in $(seq 1 "$ITERATIONS"); do
     continue
   fi
   hypothesis=$(tr '\n|' ' /' < "$agent_result")
-  if ! c=$(retry_temporary_failure play_and_score candidate) ||
-     ! g=$(retry_temporary_failure play_and_score greedy); then
+  mkdir -p runs/candidates
+  archive=$(mktemp -d "runs/candidates/$GAME-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
+  cp "bot/games/$GAME/strategies.py" "$archive/strategies.py"
+  git rev-parse HEAD > "$archive/base-commit"
+  printf '%s\n' "$hypothesis" > "$archive/hypothesis.txt"
+  echo "Снимок стратегии: $archive"
+  if ! c=$(retry_temporary_failure play_and_score candidate "$archive") ||
+     ! g=$(retry_temporary_failure play_and_score greedy "$archive"); then
     echo "Итерация $i пропущена: нет полного замера" >&2
     continue
   fi
   echo "candidate=$c champion=$g"
   result=$(awk -v c="$c" -v g="$g" 'BEGIN{print (c>g+0.05*(g<0?-g:g))?"принят":"отклонён"}')
-  printf '| %s | %s | %s | %s | %s |\n' "$(date +'%F %H:%M')" "$hypothesis" "$c" "$g" "$result" >> runs/leaderboard.md
+  printf '| %s | %s [исходник](%s/strategies.py) | %s | %s | %s |\n' "$(date +'%F %H:%M')" "$hypothesis" "${archive#runs/}" "$c" "$g" "$result" >> runs/leaderboard.md
   completed=$((completed + 1))
 done
 echo "Полных сравнений: $completed из $ITERATIONS"
