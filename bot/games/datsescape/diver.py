@@ -192,6 +192,7 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
     cmds: list[dict] = []
     lanes = _ball_lanes(arena, world)
     occupied = {e.pos for e in arena.enemies} | {m.pos for m in arena.mice}
+    blocked_ends = {cell for cell, until in world.blocked_goal.items() if until > world.turn}
     in_spawn = {m.id for m in divers if world.in_spawn(m.id)}
 
     # 1. рывки: убийства и сильные одиночные удары, без буста
@@ -227,7 +228,7 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
     # 2. выйти из стартовой зоны
     for m in rest:
         if m.id in in_spawn:
-            stop = occupied - {m.pos} | ends
+            stop = occupied - {m.pos} | ends | blocked_ends
             if not _go(cmds, m, _open_path(world, m.pos, center, avoid_base), stop, ends):
                 ends.add(m.pos)
     out = [m for m in rest if m.id not in in_spawn]
@@ -248,7 +249,7 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
     frontier = None
     for m in order:
         is_lead = m is leader
-        stop = (occupied - vacated - {m.pos}) | ends | world.hazards
+        stop = (occupied - vacated - {m.pos}) | ends | world.hazards | blocked_ends
         # 3. лечение
         # Шар наносит 75 урона: с грузом лучше потратить сыр до удара.
         heal_hp = 75 if m.coins else HEAL_HP
