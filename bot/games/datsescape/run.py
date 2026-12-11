@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import time
+from pathlib import Path
 
 from bot.core.client import GameClient
 from bot.core.recorder import Recorder
@@ -20,11 +21,15 @@ from bot.games.datsescape.world import World
 TURN_BUDGET = 0.6       # доля времени до следующего хода на расчёт
 NO_GAME_SLEEP = 10.0    # errCode 23: нет активного раунда, ждём
 NO_GAME = 23
+CHAMPION_FILE = Path(__file__).with_name("CHAMPION")  # имя стратегии по умолчанию
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--strategy", default="explore", choices=sorted(STRATEGIES))
+    default = CHAMPION_FILE.read_text().strip() if CHAMPION_FILE.exists() else "explore"
+    ap.add_argument("--strategy", default=default, choices=sorted(STRATEGIES))
+    ap.add_argument("--exit-on-round-end", action="store_true",
+                    help="выйти, когда сыгранный раунд закончился (для scripts/bot_supervisor.sh)")
     ap.add_argument("--turns", type=int, default=0, help="0 = бесконечно")
     ap.add_argument("--dry", action="store_true", help="получить арену и расписание и выйти")
     args = ap.parse_args()
@@ -35,7 +40,7 @@ def main() -> int:
     rec = Recorder("datsescape", args.strategy)
     print(f"run: {rec.dir}")
     try:
-        return play(api, STRATEGIES[args.strategy], rec, args.turns)
+        return play(api, STRATEGIES[args.strategy], rec, args.turns, args.exit_on_round_end)
     finally:
         rec.close()
 
@@ -53,7 +58,7 @@ def dry(api: DatsEscapeApi) -> int:
     return 0
 
 
-def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int) -> int:
+def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int, exit_on_round_end: bool = False) -> int:
     world = World()
     played = 0
     last_sent: tuple[str, int] | None = None
@@ -67,8 +72,14 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int) -> int:
             code = res.data.get("errCode") if isinstance(res.data, dict) else None
             rec.tick(kind="error", status=res.status, error=res.error, response=res.data)
             print(f"нет арены: {res.status} {str(res.data)[:300]}")
+            if exit_on_round_end and played and code == NO_GAME:
+                print("раунд закончился")
+                return 0
             time.sleep(NO_GAME_SLEEP if code == NO_GAME else 1.0)
             continue
+        if exit_on_round_end and played and world.round_id and a.round_id != world.round_id:
+            print("начался новый раунд")
+            return 0
         try:
             world.update(a)
             world.note_moves(a.moves, last_cmds)
