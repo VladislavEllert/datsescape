@@ -9,6 +9,9 @@ set -u
 cd "$(dirname "$0")/.."
 
 push_once() {
+  # Теги итераций могут ставиться и на другой машине (Codex Андрея, docs/handoff.md):
+  # супервизор выбирает последний тег v* локально, поэтому подтягиваем их перед каждым раундом.
+  git fetch -q --tags origin || echo "$(date '+%H:%M:%S') runs: git fetch не прошёл"
   for f in runs/*/ticks.jsonl; do
     [ -s "$f" ] || continue
     gzip -c "$f" > "$f.gz.tmp" && mv "$f.gz.tmp" "$f.gz"
