@@ -62,23 +62,23 @@ def play(api, strategy, rec, ticks: int, dry: bool) -> int:
         error = res.error
         if move_state is None or server_errors:
             error = error or "сервер не подтвердил ход"
-        elif move_state.turn != state.turn:
-            error = f"ход рассчитан для тика {state.turn}, получен тик {move_state.turn}"
         rec.tick(kind="tick", turn=state.turn, points=state.points, calc_ms=round(calc_ms, 1),
                  api_ms=round(res.elapsed_ms, 1), status=res.status, error=error,
                  commands={k: list(v) for k, v in cmds.items()},
                  alive=sum(s.alive for s in state.snakes), server_errors=server_errors,
+                 move_turn=move_state.turn if move_state else None,
                  response=res.data)
         if error:
             print(f"ошибка хода: {error} {server_errors or ''}")
             return 1
 
-        last_turn = state.turn
+        last_turn = move_state.turn
         played += 1
         if played % 20 == 0:
             print(f"turn={state.turn} points={state.points} calc={calc_ms:.0f}ms")
         if ticks == 0 or played < ticks:
-            time.sleep(max(0.0, snapshot_at + remain - time.monotonic()))
+            if move_state.tick_remain_ms is not None:
+                time.sleep(max(0.0, (move_state.tick_remain_ms - res.elapsed_ms / 2) / 1000))
     return 0
 
 
