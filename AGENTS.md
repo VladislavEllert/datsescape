@@ -20,6 +20,7 @@
 - Токен: `cp .env.example .env`, вписать токен в `.env`.
 - Бот DatsEscape: `.venv/bin/python -m bot.games.datsescape.run --strategy explore` (`--dry` — только проверить связь и расписание)
 - Тренировочный бот Snake3D: `.venv/bin/python -m bot.games.snake3d.run --strategy greedy`
+- Логи раундов в git (для визуализатора и симулятора): `scripts/push_runs.sh 600` пушит сжатые `runs/*/ticks.jsonl.gz` каждые 10 минут; читать: `gzip -dc runs/<run>/ticks.jsonl.gz`
 - Сравнение стратегий по логам: `.venv/bin/python -m bench.report`
 - Тесты: `.venv/bin/python -m pytest -q`
 
