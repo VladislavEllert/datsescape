@@ -19,6 +19,8 @@
 - Установка: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`
 - Токен: `cp .env.example .env`, вписать токен в `.env`.
 - Бот DatsEscape: `.venv/bin/python -m bot.games.datsescape.run --strategy explore` (`--dry` — только проверить связь и расписание)
+- Ночью: `scripts/bot_supervisor.sh` (бот по раунду на процесс, стратегия из `bot/games/datsescape/CHAMPION`), конвейер улучшений — `prompts/orchestrator.md` (оркестратор) и `prompts/improve.md` (итерация), журнал — `docs/night-log.md`.
+- Сводка прогона: `.venv/bin/python -m bench.round_summary [runs/<run>]`; лидерборд: `.venv/bin/python -m bench.leaderboard --team "<команда>"`; проверка стратегии на записях: `.venv/bin/python -m bench.replay_check`
 - Тренировочный бот Snake3D: `.venv/bin/python -m bot.games.snake3d.run --strategy greedy`
 - Логи раундов в git (для визуализатора и симулятора): `scripts/push_runs.sh 600` пушит сжатые `runs/*/ticks.jsonl.gz` каждые 10 минут; читать: `gzip -dc runs/<run>/ticks.jsonl.gz`
 - Сравнение стратегий по логам: `.venv/bin/python -m bench.report`
