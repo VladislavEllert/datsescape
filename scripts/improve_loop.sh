@@ -13,25 +13,40 @@ PY=".venv/bin/python"
 mkdir -p runs
 [ -f runs/leaderboard.md ] || printf "# Leaderboard\n\nЧемпион: greedy\n\n| дата | гипотеза | очки/тик кандидата | очки/тик чемпиона | решение |\n|---|---|---|---|---|\n" > runs/leaderboard.md
 
-score() {  # средние очки за тик последнего запуска стратегии
-  "$PY" - "$GAME" "$1" <<'EOF'
+play_and_score() {
+  local strategy="$1" output run_dir
+  output=$("$PY" -m "bot.games.$GAME.run" --strategy "$strategy" --ticks "$PLAY_TICKS" | tee /dev/stderr) || return
+  run_dir=$(sed -n 's/^run: //p' <<< "$output")
+  "$PY" - "$run_dir" "$GAME" "$strategy" "$PLAY_TICKS" <<'EOF'
 import sys
 from pathlib import Path
+
 from bench.report import summarize
-game, strat = sys.argv[1], sys.argv[2]
-rows = [r for d in sorted(Path("runs").glob("*")) if (r := summarize(d)) and r["game"] == game and r["strategy"] == strat]
-print(rows[-1]["points_per_tick"] if rows else 0)
+
+run_dir, game, strategy, ticks = sys.argv[1:]
+row = summarize(Path(run_dir)) if run_dir else None
+if (not row or row["game"] != game or row["strategy"] != strategy
+        or row["ticks"] != int(ticks) or row["errors"]):
+    sys.exit(f"Нет полного замера: {run_dir}")
+print(row["points_per_tick"])
 EOF
 }
 
+"$PY" -m "bot.games.$GAME.run" --dry
+
+agent_result=$(mktemp)
+trap 'rm -f "$agent_result"' EXIT
+
 for i in $(seq 1 "$ITERATIONS"); do
   echo "=== итерация $i"
-  claude -p "$(sed "s/\$GAME/$GAME/g" prompts/improve.md)" --permission-mode acceptEdits || { echo "агент упал"; continue; }
-  "$PY" -m "bot.games.$GAME.run" --strategy candidate --ticks "$PLAY_TICKS" || true
-  "$PY" -m "bot.games.$GAME.run" --strategy greedy --ticks "$PLAY_TICKS" || true
-  c=$(score candidate); g=$(score greedy)
+  : > "$agent_result"
+  codex -a never exec --sandbox workspace-write -o "$agent_result" - < <(
+    sed "s/\$GAME/$GAME/g" prompts/improve.md
+  )
+  hypothesis=$(tr '\n|' ' /' < "$agent_result")
+  c=$(play_and_score candidate)
+  g=$(play_and_score greedy)
   echo "candidate=$c champion=$g"
-  echo "| $(date +%F' '%H:%M) | $(git log -1 --format=%s) | $c | $g | $(awk "BEGIN{print ($c>$g*1.05)?\"принят\":\"отклонён\"}") |" >> runs/leaderboard.md
-  # Повышение кандидата в чемпиона делаем вручную или следующей итерацией агента по leaderboard,
-  # чтобы ночью не закрепить случайный выброс шумного сервера.
+  result=$(awk -v c="$c" -v g="$g" 'BEGIN{print (c>g+0.05*(g<0?-g:g))?"принят":"отклонён"}')
+  printf '| %s | %s | %s | %s | %s |\n' "$(date +'%F %H:%M')" "$hypothesis" "$c" "$g" "$result" >> runs/leaderboard.md
 done

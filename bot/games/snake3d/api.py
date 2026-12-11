@@ -1,16 +1,11 @@
-"""Адаптер API Snake3D (тренировочная игра DatsTeam).
-
-Схема восстановлена по памяти о Snake3D и НЕ сверена с doc.pdf (10.12 сервер был недоступен).
-Первый запуск run.py пишет сырой ответ в runs/ — по нему поправить имена полей здесь.
-Все обращения к полям собраны в этом файле, стратегия видит только State.
-"""
+"""Адаптер Snake3D по официальному doc.pdf DatsTeam."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 from bot.core.client import ApiResult, GameClient
 
-MOVE_PATH = "/play/snake3d/player/move"
+MOVE_PATH = "/api/move"
 
 Point = tuple[int, int, int]
 
@@ -47,15 +42,12 @@ def parse_state(d: dict) -> State:
         snakes.append(Snake(
             id=str(s.get("id")),
             body=body,
-            direction=_pt(s["direction"]) if s.get("direction") else None,
+            direction=_pt(direct) if (direct := s.get("oldDirection") or s.get("direction")) else None,
             alive=s.get("status", "alive") == "alive" and bool(body),
         ))
     enemies = [[_pt(c) for c in e.get("geometry", []) or []]
                for e in d.get("enemies", []) or [] if e.get("status", "alive") == "alive"]
     food = [(_pt(f["c"]), float(f.get("points", 1))) for f in d.get("food", []) or [] if "c" in f]
-    special = d.get("specialFood") or {}
-    for c in special.get("golden", []) or []:
-        food.append((_pt(c), 10.0))  # ценность золотой еды — уточнить по документации
     return State(
         size=_pt(d.get("mapSize", [0, 0, 0])),
         turn=int(d.get("turn", 0) or 0),
@@ -74,7 +66,7 @@ class Snake3DApi:
         self.client = client
 
     def move(self, commands: dict[str, Point]) -> tuple[ApiResult, State | None]:
-        """Отправляет ходы; ответ сервера — это состояние следующего тика.
+        """Отправляет команды и получает снимок текущего тика.
         Пустой список змей = просто получить состояние."""
         body = {"snakes": [{"id": sid, "direction": list(d)} for sid, d in commands.items()]}
         res = self.client.post(MOVE_PATH, json=body)
