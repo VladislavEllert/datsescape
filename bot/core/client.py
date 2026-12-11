@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -22,9 +23,32 @@ class ApiResult:
     error: str | None = None
 
 
+class RateLimiter:
+    """Не больше `rate` запросов за скользящее окно `per` секунд.
+
+    DatsEscape банит/режет за >3 запросов в секунду на токен, поэтому лимит
+    проверяется перед каждым запросом, включая повторы."""
+
+    def __init__(self, rate: int, per: float = 1.0):
+        self.rate, self.per = rate, per
+        self._times: list[float] = []
+        self._lock = threading.Lock()
+
+    def wait(self) -> None:
+        with self._lock:
+            now = time.monotonic()
+            self._times = [t for t in self._times if now - t < self.per]
+            if len(self._times) >= self.rate:
+                time.sleep(self.per - (now - self._times[0]) + 0.01)
+                now = time.monotonic()
+                self._times = [t for t in self._times if now - t < self.per]
+            self._times.append(now)
+
+
 class GameClient:
     def __init__(self, base_url: str | None = None, token: str | None = None,
-                 auth_header: str | None = None, timeout: float = 2.0, retries: int = 2):
+                 auth_header: str | None = None, timeout: float = 2.0, retries: int = 2,
+                 rate_limit: int | None = None):
         load_dotenv()
         self.base_url = (base_url or os.environ.get("DATS_BASE_URL", "")).rstrip("/")
         token = token or os.environ.get("DATS_TOKEN", "")
@@ -35,11 +59,15 @@ class GameClient:
         self.retries = retries
         self.session = requests.Session()
         self.session.headers.update({header: token, "Content-Type": "application/json"})
+        rate = rate_limit if rate_limit is not None else int(os.environ.get("DATS_RATE_LIMIT", "0") or 0)
+        self.limiter = RateLimiter(rate) if rate > 0 else None
 
     def request(self, method: str, path: str, json: Any = None) -> ApiResult:
         url = f"{self.base_url}{path}"
         last_error = None
         for attempt in range(self.retries + 1):
+            if self.limiter:
+                self.limiter.wait()
             t0 = time.perf_counter()
             try:
                 r = self.session.request(method, url, json=json, timeout=self.timeout)

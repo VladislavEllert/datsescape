@@ -13,5 +13,5 @@ Python 3.12+, requests, numpy, scipy (`linear_sum_assignment`), numba (BFS на 
 - `docs/knowledge/` — база знаний по алгоритмам и источникам.
 
 ## Команды и окружение
-`.env` (не в git): `DATS_TOKEN`, `DATS_BASE_URL`, `DATS_AUTH_HEADER`. Шаблон — `.env.example`.
+`.env` (не в git): `DATS_TOKEN`, `DATS_BASE_URL` (HTTP быстрее HTTPS, так советуют организаторы), `DATS_AUTH_HEADER` (`X-Auth-Token`). Шаблон — `.env.example`.
 Команды — в `AGENTS.md`.
