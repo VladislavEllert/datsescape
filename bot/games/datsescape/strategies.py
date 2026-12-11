@@ -277,3 +277,10 @@ STRATEGIES["runner_hunt"] = runner_hunt
 from bot.games.datsescape.hunter import hunter  # noqa: E402
 
 STRATEGIES["hunter"] = hunter
+
+
+# v5: весь отряд колонной к выходу в центре, сдача монет (diver.py); diver_split — 3 ныряют, 2 охотятся
+from bot.games.datsescape.diver import diver, diver_split  # noqa: E402
+
+STRATEGIES["diver"] = diver
+STRATEGIES["diver_split"] = diver_split

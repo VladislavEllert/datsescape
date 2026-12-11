@@ -27,6 +27,7 @@ class World:
         self.coins: dict[Cell, int] = {}
         self.cheese: dict[Cell, int] = {}
         self.hazards: set[Cell] = set()  # клетки сработавших люков/телепортов
+        self.hazard_turn: dict[Cell, int] = {}  # ловушка -> ход арены, в котором узнали о срабатывании
         self.spawn: set[Cell] = set()    # где появлялся отряд: туда снаружи не войти
         self.visits: dict[Cell, int] = {}
         self.edge_pts: set[Cell] = set()  # точки у внешнего края: свежие спавны (наши и чужие)
@@ -46,6 +47,10 @@ class World:
         self.enemy_trail: dict[Cell, int] = {}  # где видели врагов -> последний ход
         self.no_bent_dash = False           # сервер отверг рывок с поворотом: только прямые
         self.balls_seen: list[tuple[int, Cell, str]] = []  # (ход, клетка, направление) шаров
+        # v5: клетки выхода, где наши мыши исчезли живыми (зона 5×5, одна клетка её не задаёт)
+        self.exit_cells: set[Cell] = set()
+        self.roles: dict[tuple[str, int], str] = {}  # (id мыши, ход появления в походе) -> роль
+        self.leader: str | None = None      # ведущий колонны ныряльщиков
 
     def update(self, a: Arena) -> None:
         if a.round_id != self.round_id:
@@ -79,17 +84,31 @@ class World:
                 p = mv.get("position") or pos
                 p = (int(p[0]), int(p[1]))
                 c = self.center()
-                # смерть от шара тоже может выглядеть как исчезновение: верим только у центра
-                if c is None or abs(p[0] - c[0]) + abs(p[1] - c[1]) < 120:
+                # смерть тоже может выглядеть как исчезновение: верим только у центра
+                # (тесты 11.12: центр по спавнам точен до 1–2 клеток, выход — зона 5×5 в центре)
+                if c is None or abs(p[0] - c[0]) + abs(p[1] - c[1]) <= 40:
                     self.exit = p
+                    self.exit_cells.add(p)
+                    self.free.add(p)
+        prev_alive = set(self.last_pos)
         self.last_pos = {m.id: m.pos for m in a.mice}
+        # живая мышь стоит на «выходе» в начале хода — значит, это не выход
+        for m in a.mice:
+            if m.pos in self.exit_cells:
+                self.exit_cells.discard(m.pos)
+                if self.exit == m.pos:
+                    self.exit = next(iter(self.exit_cells), None)
         for m in a.mice:
             self.free.add(m.pos)
             self.visits[m.pos] = self.visits.get(m.pos, 0) + 1
-            # id мышей переиспользуются в следующем походе: скачок дальше, чем можно пройти
-            # (рывок ≤ 13, телепорт ≤ 10 клеток за ход), значит новый поход со спавна
+            # id мышей переиспользуются в следующем походе. Новый поход: мыши не было в прошлом
+            # обновлении, или (пропустили ходы) она дальше 15 клеток после паузы > 5 ходов —
+            # новый отряд появляется не раньше чем через 5 ходов. v5: раньше был только порог
+            # скачка: после эвакуации мышь отсутствует сотни ходов и проверка не срабатывала,
+            # а телепорт после 4 шагов (до ~24 клеток) ложно считался новым походом
             seen = self.mouse_seen.get(m.id)
-            if seen and abs(m.pos[0] - seen[1][0]) + abs(m.pos[1] - seen[1][1]) > max(15, 13 * (a.turn - seen[0])):
+            if seen and (m.id not in prev_alive or a.turn - seen[0] > 5 and
+                         abs(m.pos[0] - seen[1][0]) + abs(m.pos[1] - seen[1][1]) > 15):
                 self.first_seen.pop(m.id, None)
                 self.left_spawn.discard(m.id)
             self.mouse_seen[m.id] = (a.turn, m.pos)
@@ -140,6 +159,7 @@ class World:
                 hit = path[k - 1]
             if hit:
                 self.hazards.add(hit)
+                self.hazard_turn[hit] = self.turn
                 self.safe.discard(hit)
             if reason not in ("invalid", "dead"):
                 for c in path[:k]:
@@ -206,11 +226,21 @@ class World:
     def in_spawn(self, mid: str) -> bool:
         return mid not in self.left_spawn
 
+    def hazard_cost(self, recent: int = 3, cost: int = 40) -> dict[Cell, int]:
+        """Цена шага на известную ловушку для dijkstra(penalty=...). После срабатывания ловушка
+        выключена до конца хода и ещё 5 ходов: первые `recent` ходов арены проходим её как
+        обычную клетку, потом — только если обхода нет (v5: люк в коридоре шириной 1 запирал
+        колонну навсегда, когда ловушки просто исключались из графа)."""
+        return {c: 1 if self.turn - self.hazard_turn.get(c, -99) <= recent else cost for c in self.hazards}
+
     def dijkstra(self, start: Cell, avoid: set[Cell] | None = None, new_cost: int = 3,
-                 max_cost: int = 120) -> tuple[dict[Cell, Cell | None], dict[Cell, int]]:
+                 max_cost: int = 120, penalty: dict[Cell, int] | None = None
+                 ) -> tuple[dict[Cell, Cell | None], dict[Cell, int]]:
         """Кратчайшие пути по известным клеткам: шаг на safe-клетку стоит 1, на непроверенную
-        new_cost (там могут быть скрытые люки). Поиск обрезан по max_cost."""
+        new_cost (там могут быть скрытые люки), на клетку из penalty — её цена.
+        Поиск обрезан по max_cost."""
         avoid = avoid or set()
+        penalty = penalty or {}
         parent: dict[Cell, Cell | None] = {start: None}
         cost = {start: 0}
         heap = [(0, start)]
@@ -223,7 +253,7 @@ class World:
                 n = (p[0] + dx, p[1] + dy)
                 if n not in free or n in avoid:
                     continue
-                nd = d + (1 if n in safe else new_cost)
+                nd = d + (penalty[n] if n in penalty else 1 if n in safe else new_cost)
                 if nd > max_cost or nd >= cost.get(n, 1 << 30):
                     continue
                 cost[n] = nd

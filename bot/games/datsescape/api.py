@@ -98,7 +98,7 @@ def parse_arena(d: dict) -> Arena:
     for b in d.get("bags") or []:
         bags.append(Bag(pos=_cell(b.get("position", [0, 0])),
                         coins=int(b.get("coins", 0) or 0), cheese=int(b.get("cheese", 0) or 0),
-                        items={k: int(b.get(k, 0) or 0) for k in ("boots", "belt", "armor")}))
+                        items={k: int(b.get(k, 0) or 0) for k in ("boots", "belt", "armor", "cap")}))
     return Arena(
         round_id=str(d.get("roundId", "")),
         turn=int(d.get("turnNo", 0) or 0),

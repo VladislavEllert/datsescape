@@ -156,3 +156,84 @@ def test_respawned_mouse_is_back_in_spawn():
     a.mice[0].pos = (300, 300)
     w.update(a)
     assert w.in_spawn("m1")
+
+
+def _at(turn, mice, **kw):
+    a = _grid_arena(mice, [], w=12, h=6, **kw)
+    a.turn = turn
+    return a
+
+
+def test_mouse_back_after_long_absence_is_new_trip_but_teleport_is_not():
+    w = World()
+    w.update(_at(50, [_mouse("m1", (1, 1), "up", immunityTurns=4), _mouse("m2", (2, 1), "up")]))
+    assert not w.in_spawn("m1")
+    # m1 эвакуировалась: 200 ходов её нет, потом появилась в 20 клетках — новый поход
+    w.update(_at(51, [_mouse("m2", (2, 1), "up")]))
+    w.update(_at(251, [_mouse("m1", (1, 5), "up"), _mouse("m2", (2, 1), "up")]))
+    assert w.in_spawn("m1")
+    # телепорт после 4 шагов: скачок > 15 клеток за ход, но мышь была в прошлом ходу
+    w.left_spawn.add("m2")
+    a = _at(252, [_mouse("m1", (1, 5), "up"), _mouse("m2", (2, 1), "up")])
+    a.mice[1].pos = (14, 9)
+    w.update(a)
+    assert not w.in_spawn("m2")
+
+
+def test_exit_found_by_vanished_mouse_and_dropped_if_mouse_stands_there():
+    w = World()
+    w.edge_pts |= {(5, 5)}
+    w.update(_at(100, [_mouse("m1", (3, 3), "up"), _mouse("m2", (1, 1), "up")]))
+    w._center = None
+    c = w.center()
+    # m1 закончила ход у центра и исчезла живой
+    w.update(_at(101, [_mouse("m2", (1, 1), "up")],
+                 moves=[{"mouseId": "m1", "action": "move", "position": [c[0], c[1]], "alive": True}]))
+    assert w.exit == c and c in w.exit_cells
+    a = _at(102, [_mouse("m2", (1, 1), "up")])
+    a.mice[0].pos = c
+    w.update(a)
+    assert w.exit is None and not w.exit_cells
+
+
+def test_diver_follower_keeps_to_walked_cells_and_leader_explores():
+    from bot.games.datsescape.strategies import STRATEGIES
+    # две полосы к цели справа: верхняя y=1 пройдена (safe), нижняя y=3 новая
+    a = _at(100, [_mouse("m1", (6, 1), "right", immunityTurns=1), _mouse("m2", (1, 2), "right", immunityTurns=1)])
+    w = World()
+    w.update(a)
+    w.safe |= {(x, 1) for x in range(0, 7)} | {(1, 2)}
+    w.edge_pts |= {(11, 0), (11, 5), (10, 3)}
+    w.leader = "m1"
+    cmds, _ = STRATEGIES["diver"](a, w, time.monotonic() + 0.5)
+    by = {c["id"]: c for c in cmds}
+    assert "path" in by["m1"]
+    follow = [tuple(p) for p in by["m2"]["path"]]
+    assert all(p in w.safe for p in follow), follow
+
+
+def test_known_trap_in_corridor_does_not_lock_the_path():
+    w = World()
+    cells = [[x, 0] for x in range(10)]
+    a = parse_arena({"roundId": "r", "turnNo": 100, "nextTurnIn": 1.0,
+                     "mice": [_mouse("m1", (0, 0), "right", immunityTurns=1)],
+                     "cells": cells, "walls": [[x, 1] for x in range(10)]})
+    w.update(a)
+    w.hazards.add((3, 0))
+    w.hazard_turn[(3, 0)] = 10  # сработала давно: снова активна, но обхода нет
+    parent, cost = w.dijkstra((0, 0), penalty=w.hazard_cost(), max_cost=200)
+    assert (9, 0) in cost and cost[(9, 0)] > 40
+    w.hazard_turn[(3, 0)] = 99  # только что сработала: выключена, идём как по обычной клетке
+    parent, cost = w.dijkstra((0, 0), penalty=w.hazard_cost(), new_cost=1)
+    assert cost[(9, 0)] == 9
+
+
+def test_diver_walks_to_known_exit():
+    from bot.games.datsescape.strategies import STRATEGIES
+    a = _at(100, [_mouse("m1", (1, 1), "right", immunityTurns=1)])
+    w = World()
+    w.update(a)
+    w.exit = (5, 1)
+    w.exit_cells = {(5, 1)}
+    cmds, _ = STRATEGIES["diver"](a, w, time.monotonic() + 0.5)
+    assert cmds[0]["path"][-1] == [5, 1]

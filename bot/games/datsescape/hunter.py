@@ -156,12 +156,14 @@ def _plan_dashes(options: list[dict], in_spawn: set) -> list[dict]:
     return chosen
 
 
-def hunter(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bool]:
+def hunter(arena: Arena, world: World, deadline: float,
+           extra_occupied: frozenset | set = frozenset()) -> tuple[list[dict], bool]:
+    """extra_occupied — клетки других наших мышей, которых нет в arena.mice (v5 diver_split)."""
     if world.exit:  # выход найден: старая логика сдачи монет
         return runner(arena, world, deadline)
     cmds: list[dict] = []
     lanes = _ball_lanes(arena, world)
-    occupied = {e.pos for e in arena.enemies} | {m.pos for m in arena.mice}
+    occupied = {e.pos for e in arena.enemies} | {m.pos for m in arena.mice} | set(extra_occupied)
     in_spawn = {m.id for m in arena.mice if world.in_spawn(m.id)}
     # 1. рывки (в свою стартовую зону снаружи не войти, люки и телепорты обходим)
     options = []
