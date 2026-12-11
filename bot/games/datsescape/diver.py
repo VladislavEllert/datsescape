@@ -43,7 +43,7 @@ FOLLOW_NEW_COST = 10    # колонна: почти только по прой�
 LEAD_SEARCH = 150
 LEAD_SEARCH_FAR = 600   # расширяем поиск, если ближний фронтир уводит от центра
 FOLLOW_SEARCH = 300
-CENTER_W = 4.0          # вес евклидова расстояния до центра при выборе фронтира (bench.sim: 1–6, лучше 4)
+CENTER_W = 6.0          # вес евклидова расстояния до центра при выборе фронтира
 SWEEP_NEAR = 20         # с какого расстояния до центра ищем выход
 SWEEP_R = 10            # клетки-кандидаты выхода: по Чебышёву от оценки центра
 EXIT_MARGIN = 20        # запас ходов, чтобы успеть сдать монеты до конца раунда
@@ -250,7 +250,9 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
         is_lead = m is leader
         stop = (occupied - vacated - {m.pos}) | ends | world.hazards
         # 3. лечение
-        if m.hp <= HEAL_HP and m.cheese > 0:
+        # Шар наносит 75 урона: с грузом лучше потратить сыр до удара.
+        heal_hp = 75 if m.coins else HEAL_HP
+        if m.hp <= heal_hp and m.cheese > 0:
             cmds.append(mouse_cmd(m.id, heal=1))
             ends.add(m.pos)
             if is_lead:

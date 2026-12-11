@@ -239,6 +239,19 @@ def test_diver_walks_to_known_exit():
     assert cmds[0]["path"][-1] == [5, 1]
 
 
+def test_diver_heals_coin_carrier_before_it_can_die_to_a_ball():
+    from bot.games.datsescape.strategies import STRATEGIES
+
+    a = _at(100, [
+        _mouse("carrier", (1, 1), "right", immunityTurns=1, hp=75, pocket={"coins": 4, "cheese": 1}),
+        _mouse("scout", (2, 1), "right", immunityTurns=1, hp=75, pocket={"coins": 0, "cheese": 1}),
+    ])
+    w = World()
+    w.update(a)
+    cmds, _ = STRATEGIES["diver"](a, w, time.monotonic() + 0.5)
+    assert [cmd for cmd in cmds if cmd.get("heal")] == [{"id": "carrier", "heal": 1}]
+
+
 def test_center_from_map_size():
     # test-7: size 823 -> центр (411, 411); без size оценка уходила в (440, 440)
     w = World()
