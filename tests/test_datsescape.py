@@ -53,3 +53,11 @@ def test_rate_limiter_keeps_three_per_second():
     for _ in range(4):
         lim.wait()
     assert time.monotonic() - t0 >= 0.29
+
+
+def test_truncated_move_marks_spawn_cell_blocked():
+    w = World()
+    w.update(parse_arena(RAW))
+    cmds = [mouse_cmd("m1", path=[(2, 1), (3, 1), (4, 1)])]
+    w.note_moves([{"mouseId": "m1", "reason": "spawn", "steps": 1}], cmds)
+    assert (3, 1) in w.spawn and (3, 1) not in w.free

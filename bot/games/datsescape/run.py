@@ -57,6 +57,7 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int) -> int:
     world = World()
     played = 0
     last_sent: tuple[str, int] | None = None
+    last_cmds: list[dict] = []
     while turns == 0 or played < turns:
         res, a = api.arena()
         if a is None and res.status == 200:
@@ -70,6 +71,7 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int) -> int:
             continue
         try:
             world.update(a)
+            world.note_moves(a.moves, last_cmds)
         except Exception as e:  # кривое поле не должно ронять бота посреди раунда
             print(f"world.update упал: {e!r}")
         if (a.round_id, a.turn) == last_sent:
@@ -96,6 +98,7 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int) -> int:
                  known=len(world.free), commands=cmds, recall=recall,
                  logs=logs, arena=a.raw, response=mres.data)
         last_sent = (a.round_id, a.turn)
+        last_cmds = cmds
         played += 1
         if mres.error or errors:
             print(f"turn {a.turn}: ход отклонён {mres.status} {errors}")
