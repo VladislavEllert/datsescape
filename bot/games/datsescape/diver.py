@@ -38,7 +38,7 @@ from bot.games.datsescape.world import World, path_to
 # и прямой `import diver` первым иначе даёт круговой импорт
 
 DIVERS = 5
-LEAD_NEW_COST = 3       # ведущий: новая клетка против 1 за пройденную
+LEAD_NEW_COST = 2       # ведущий: новая клетка против 1 за пройденную
 FOLLOW_NEW_COST = 10    # колонна: почти только по пройденным клеткам
 LEAD_SEARCH = 150
 LEAD_SEARCH_FAR = 600   # расширяем поиск, если ближний фронтир уводит от центра
