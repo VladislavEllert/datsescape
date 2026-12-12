@@ -284,3 +284,7 @@ from bot.games.datsescape.diver import diver, diver_split  # noqa: E402
 
 STRATEGIES["diver"] = diver
 STRATEGIES["diver_split"] = diver_split
+
+from bot.games.datsescape.courier import courier  # noqa: E402
+
+STRATEGIES["courier"] = courier
