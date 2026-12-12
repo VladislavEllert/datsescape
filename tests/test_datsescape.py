@@ -400,3 +400,37 @@ def test_scavenger_assigns_cheese_before_bags_and_leaves_only_option_for_carrier
     assert plan() == {"a": [10, 1], "b": [4, 1]}
     assert plan(hazard=True)["a"] == [4, 1]
     assert plan(near_exit=True)["a"] == [9, 1]
+
+
+def test_scavenger_distant_ball_does_not_reverse_route_and_near_ball_allows_wait():
+    from bot.games.datsescape.courier import scavenger
+
+    world = World()
+    # Коридор с двумя выходами в туман. Шар пересекает его при x=16.
+    cells = [[x, 30] for x in range(1, 25)]
+    walls = [[x, y] for x in range(1, 25) for y in (29, 31) if x != 16]
+    cells.extend([[16, 29], [16, 31]])
+    walls.extend([[16, 28], [16, 32]])
+    for turn, x, expected in [(1, 8, 13), (2, 13, 15), (3, 15, None), (7, 15, 20)]:
+        mouse = dict(RAW["mice"][0], position=[x, 30], immunityTurns=1)
+        traps = [{"type": "ball", "position": [16, 29], "facing": "down", "active": True}]
+        arena = parse_arena(dict(RAW, turnNo=turn, size=[61, 61], cells=cells, walls=walls,
+                                 mice=[mouse], traps=traps if turn < 7 else [], coins=[]))
+        world.update(arena)
+        cmds, _ = scavenger(arena, world, time.monotonic() + 0.5)
+        if expected is None:
+            assert not cmds
+        else:
+            assert cmds[0]["path"] == [[i, 30] for i in range(x + 1, expected + 1)]
+
+
+def test_scavenger_rejoins_route_around_ball_without_using_hatch():
+    from bot.games.datsescape.courier import _safe_leg
+
+    world = World()
+    world.free = {(x, y) for x in range(1, 5) for y in range(3)}
+    world.hazards.add((2, 0))
+    mouse = parse_arena(RAW).mice[0]
+    leg = _safe_leg(world, mouse, [(2, 1), (3, 1), (4, 1)], {(2, 1)}, set())
+    assert len(leg) == 5 and leg[-1] == (4, 1)
+    assert (2, 2) in leg and not set(leg) & {(2, 1), (2, 0)}

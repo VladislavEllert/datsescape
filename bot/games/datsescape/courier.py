@@ -61,6 +61,29 @@ def _assign_cheese(arena, world, plans, blocked, occupied, center):
     return max(states.values(), key=lambda pair: (len(pair[1]), pair[0]))[1]
 
 
+def _safe_leg(world, m, path, lanes, stop):
+    """Шар закрывает путь на один ход. Ищем обход с возвратом на маршрут."""
+    leg = path[:m.speed]
+    for i, cell in enumerate(leg):
+        if cell in lanes:
+            break
+    else:
+        return leg
+
+    avoid = lanes | world.spawn | world.own_spawn | world.hazards
+    parent, _ = world.dijkstra(m.pos, avoid=avoid, new_cost=1, max_cost=m.speed)
+    for cell in reversed(leg[i + 1:]):
+        if cell in parent and cell not in stop:
+            return path_to(parent, cell)
+    # Не разворачиваемся к другой ветке из-за временной преграды.
+    # Если уже на линии шара, по возможности уходим в соседнее укрытие.
+    if m.pos in lanes and not any(p not in stop for p in leg[:i]):
+        escape = [p for p in parent if p not in lanes and p not in stop]
+        if escape:
+            return path_to(parent, min(escape, key=lambda p: dist(p, leg[-1])))
+    return leg[:i]
+
+
 def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], bool]:
     from bot.games.datsescape.strategies import _ball_lanes
     from bot.games.datsescape.hunter import _go, _open_path
@@ -90,13 +113,22 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
     for name, cells in arena.items.items():
         for cell in cells:
             loot.setdefault(cell, [0, 0, set()])[2].add(name if name == "boots" else name.removesuffix("s"))
-    blocked = lanes | world.spawn | world.own_spawn
+    # Дальний поиск по постоянной карте. Линии шаров действуют только на
+    # исполняемую часть пути, включая подбор сыра и выход.
+    blocked = world.spawn | world.own_spawn
+    if not collect_bags:
+        blocked = blocked | lanes
     occupied = {m.pos for m in arena.mice} | {e.pos for e in arena.enemies}
     occupied.update(c for c, until in world.blocked_goal.items() if until > arena.turn)
     targets = set()
     ends = set()
     cmds = []
     plans = []
+
+    def advance(mouse, path, occupied_ends):
+        leg = _safe_leg(world, mouse, path, lanes, occupied_ends) if collect_bags else path
+        return _go(cmds, mouse, leg, occupied_ends, ends)
+
     # Здоровые разведчики без груза первыми резервируют направления.
     for m in sorted(arena.mice, key=lambda mouse: (mouse.coins, -mouse.hp, mouse.id)):
         stop = (occupied - {m.pos}) | ends
@@ -121,12 +153,12 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
         exits = [c for c in cost if c not in stop and abs(c[0] - center[0]) <= 2
                  and abs(c[1] - center[1]) <= 2]
         if exits:
-            _go(cmds, m, path_to(parent, min(exits, key=cost.get)), stop, ends)
+            advance(m, path_to(parent, min(exits, key=cost.get)), stop)
             continue
         plans.append((m, parent, cost))
 
     if collect_bags:
-        supply = _assign_cheese(arena, world, plans, blocked, occupied | ends, center)
+        supply = _assign_cheese(arena, world, plans, blocked | lanes, occupied | ends, center)
         for mid, path in supply.items():
             ends.add(path[-1])
             cmds.append(mouse_cmd(mid, path=path))
@@ -158,7 +190,7 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
         if offers:
             goal = min(offers)[1]
             targets.add(goal)
-            if _go(cmds, m, path_to(parent, goal), stop, ends):
+            if advance(m, path_to(parent, goal), stop):
                 continue
 
         # Цель — неизвестный сосед достижимой клетки. Последний шаг
@@ -170,7 +202,7 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
                 continue
             for dx, dy in STEPS:
                 probe = (cell[0] + dx, cell[1] + dy)
-                if (probe in world.free or probe in world.walls or probe in avoid
+                if (probe in world.free or probe in world.walls or probe in blocked
                         or probe in stop or probe in world.hazards):
                     continue
                 crowded = any(dist(probe, other) < 9 for other in targets)
@@ -180,5 +212,5 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
         if best:
             _, cell, probe = best
             targets.add(probe)
-            _go(cmds, m, path_to(parent, cell) + [probe], stop, ends)
+            advance(m, path_to(parent, cell) + [probe], stop)
     return cmds, False
