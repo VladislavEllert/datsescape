@@ -316,3 +316,29 @@ def test_delivery_heals_in_one_turn_with_available_cheese():
             world.left_spawn.add("m1")
             cmds, _ = STRATEGIES[name](arena, world, time.monotonic() + 0.5)
             assert cmds == [{"id": "m1", "heal": expected}]
+
+
+def test_scavenger_tracks_pickups_per_mouse_and_bag():
+    from bot.games.datsescape.courier import scavenger
+
+    world = World()
+    cell = (3, 1)
+
+    def step(turn, mid, x, bag=True):
+        mouse = dict(RAW["mice"][0], id=mid, position=[x, 1], immunityTurns=1)
+        arena = parse_arena(dict(RAW, turnNo=turn, size=[823, 823], mice=[mouse],
+                                 cells=[[x, 1] for x in range(1, 4)], coins=[], traps=[],
+                                 walls=[[0, 1], [4, 1]] + [[x, y] for x in range(1, 4) for y in (0, 2)],
+                                 bags=[{"position": cell}] if bag else []))
+        world.update(arena)
+        return scavenger(arena, world, time.monotonic() + 0.5)[0]
+
+    step(1, "a", 3, bag=False)
+    assert step(2, "a", 1)[0]["path"][-1] == list(cell)
+    step(3, "a", 3)
+    assert step(4, "a", 1) == []
+    assert step(5, "b", 1)[0]["path"][-1] == list(cell)
+    step(6, "a", 1, bag=False)
+    assert step(7, "a", 1)[0]["path"][-1] == list(cell)
+    step(8, "a", 3)
+    assert step(21, "a", 1)[0]["path"][-1] == list(cell)

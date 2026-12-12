@@ -26,8 +26,8 @@ def scavenger(arena: Arena, world: World, deadline: float) -> tuple[list[dict], 
 
 
 def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], bool]:
-    from bot.games.datsescape.hunter import _go, _open_path
     from bot.games.datsescape.strategies import _ball_lanes
+    from bot.games.datsescape.hunter import _go, _open_path
 
     center = (world.size[0] // 2, world.size[1] // 2) if world.size else world.center()
     if center is None:
@@ -38,11 +38,17 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
         # В 107/110 наблюдений при входе на внешне пустой мешок появился лут.
         # Удаляем невидимые цели спустя 12 ходов и при повторном обзоре.
         visible = set(arena.cells)
-        world.hidden_bags = {p: turn for p, turn in world.hidden_bags.items()
-                             if arena.turn - turn <= 12 and p not in visible}
-        for bag in arena.bags:
-            if not (bag.coins or bag.cheese or any(bag.items.values())):
-                world.hidden_bags[bag.pos] = arena.turn
+        hidden = {b.pos for b in arena.bags if not (b.coins or b.cheese or any(b.items.values()))}
+        # Мешок может появиться после прохода или смерти на знакомой клетке.
+        # Остаток после подбора одной мышью ещё полезен другой.
+        for cell, turn in list(world.hidden_bags.items()):
+            if arena.turn - turn > 12 or (cell in visible and cell not in hidden):
+                del world.hidden_bags[cell]
+                world.bag_visitors.pop(cell, None)
+        world.hidden_bags.update(dict.fromkeys(hidden, arena.turn))
+        for mouse in arena.mice:
+            if mouse.pos in world.hidden_bags:
+                world.bag_visitors.setdefault(mouse.pos, set()).add(mouse.id)
         for cell in world.hidden_bags:
             loot.setdefault(cell, [0, 0, set()])
     for name, cells in arena.items.items():
@@ -90,7 +96,7 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
             if collect_bags:
                 if cell in world.hazards:
                     continue
-                if cell in world.hidden_bags and not world.visits.get(cell):
+                if cell in world.hidden_bags and m.id not in world.bag_visitors.get(cell, ()):
                     empty_slots = sum(not m.equipment.get(k) for k in ("belt", "boots", "armor", "cap"))
                     space = 5 + 2 * m.equipment.get("belt", 0) - m.coins
                     value += 7 * empty_slots + 5 * min(3, max(0, space))
