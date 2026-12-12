@@ -43,6 +43,7 @@ TRAIL_TURNS = 25      # сколько ходов помним, где виде�
 RING_BAND = 25        # патрулируем фронтир не глубже R - RING_BAND: test-3 при R≈438 на r 380–420
                       # 41 люк, на r 420–440 — 6 при большем числе наших ходов там
 HEAL_HP = 50
+DASH_REACH = 11  # баланс 12.12: было 8. Враги рвутся на 9–11 клеток без сапог и сыра с test-49, дальше — ни разу
 
 
 def _dash_options(m: Mouse, arena: Arena, world: World, occupied: set, lanes: set,
@@ -51,7 +52,7 @@ def _dash_options(m: Mouse, arena: Arena, world: World, occupied: set, lanes: se
     d = FACING.get(m.facing)
     if not d or m.dash_cooldown > 0:
         return []
-    reach = 8 + 2 * m.equipment.get("boots", 0)
+    reach = DASH_REACH + 2 * m.equipment.get("boots", 0)
     max_reach = reach + (3 if m.cheese > 0 else 0)
     targets = [e for e in arena.enemies if m.id in e.seen_by and e.immunity == 0]
     if not targets:
