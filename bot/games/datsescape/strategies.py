@@ -280,6 +280,10 @@ STRATEGIES["hunter"] = hunter
 STRATEGIES["hybrid"] = hybrid
 STRATEGIES["predator"] = predator
 
+from bot.games.datsescape.slayer import slayer  # noqa: E402
+
+STRATEGIES["slayer"] = slayer
+
 
 # v5: весь отряд колонной к выходу в центре, сдача монет (diver.py); diver_split — 3 ныряют, 2 охотятся
 from bot.games.datsescape.diver import diver, diver_split  # noqa: E402

@@ -40,6 +40,12 @@ class World:
         self.isolated_since: int | None = None
         self.isolated_ids: frozenset[str] = frozenset()
         self.isolated_turn = -1
+        # slayer: последний запрос отзыва (ход, id мышей), отказы подряд и пауза после отказа
+        self.recall_asked: tuple[int, frozenset[str]] | None = None
+        self.recall_failures = 0
+        self.recall_until = 0
+        self.recall_wait = 0
+        self.stand: dict[str, tuple[Cell, int]] = {}  # id мыши -> (клетка, с какого хода стоит)
         self.spawn_immunity = 5  # старые записи до изменения баланса
         self._center: Cell | None = None
         self._radius: float | None = None
