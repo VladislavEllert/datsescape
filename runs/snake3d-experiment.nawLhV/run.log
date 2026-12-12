@@ -1,0 +1,52 @@
+run: runs/20261211-200826-snake3d-greedy
+ошибка команды на тике 522: ['invalid move: cannot reverse direction when body length > 1']
+ошибка команды на тике 524: ['invalid move: cannot reverse direction when body length > 1']
+ошибка команды на тике 526: ['invalid move: cannot reverse direction when body length > 1']
+ошибка команды на тике 528: ['invalid move: cannot reverse direction when body length > 1']
+ошибка команды на тике 530: ['invalid move: cannot reverse direction when body length > 1']
+turn=543 points=1107.0 calc=994ms
+
+Код завершения: 124
+| run | game | strategy | sha | ticks | points_per_tick | errors | calc_p95_ms |
+|---|---|---|---|---|---|---|---|
+| 20261211-191626-snake3d-greedy | snake3d | greedy | fdb01ab | 5 | 0.0 | 0 | 681.4 |
+| 20261211-192525-snake3d-greedy | snake3d | greedy | e2f7d06 | 5 | 0.0 | 0 | 717.2 |
+| 20261211-192905-snake3d-greedy | snake3d | greedy | e2f7d06 | 29 | 4.429 | 1 | 1070.1 |
+| 20261211-193004-snake3d-greedy | snake3d | greedy | e2f7d06 | 30 | 0.0 | 0 | 320.6 |
+| 20261211-193149-snake3d-greedy | snake3d | greedy | e149440 | 5 | 0.0 | 0 | 653.1 |
+| 20261211-194003-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | 7.441 | 1 | 26.2 |
+| 20261211-194041-snake3d-candidate | snake3d | candidate | a2a7305 | 4 | 0.0 | 1 | 5.2 |
+| 20261211-194145-snake3d-candidate | snake3d | candidate | a2a7305 | 19 | 26.056 | 1 | 12.3 |
+| 20261211-194208-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | 13.983 | 0 | 10.8 |
+| 20261211-194309-snake3d-greedy | snake3d | greedy | a2a7305 | 60 | 12.288 | 1 | 746.0 |
+| 20261211-194312-snake3d-candidate | snake3d | candidate | a2a7305 | 10 | 38.0 | 1 | 8.5 |
+| 20261211-194449-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | 11.508 | 0 | 6.2 |
+| 20261211-194535-snake3d-candidate | snake3d | candidate | a2a7305 | 3 | 0.0 | 1 | 6.5 |
+| 20261211-194550-snake3d-greedy | snake3d | greedy | a2a7305 | 41 | 7.125 | 14 | 866.9 |
+| 20261211-194640-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | 14.729 | 0 | 5.1 |
+| 20261211-194741-snake3d-greedy | snake3d | greedy | a2a7305 | 60 | -13.119 | 0 | 936.9 |
+| 20261211-194745-snake3d-greedy | snake3d | greedy | a2a7305 | 60 | -13.119 | 2 | 799.0 |
+| 20261211-195019-snake3d-candidate | snake3d | candidate | a2a7305 | 44 | 12.395 | 1 | 4.8 |
+| 20261211-195102-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | 39.797 | 0 | 8.1 |
+| 20261211-195204-snake3d-greedy | snake3d | greedy | a2a7305 | 60 | 9.915 | 6 | 781.4 |
+| 20261211-195206-snake3d-candidate | snake3d | candidate | a2a7305 | 30 | 25.759 | 1 | 7.8 |
+| 20261211-195341-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | 17.085 | 0 | 9.4 |
+| 20261211-195442-snake3d-greedy | snake3d | greedy | a2a7305 | 60 | -1.102 | 4 | 826.3 |
+| 20261211-195444-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | 24.627 | 10 | 10.6 |
+| 20261211-195712-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | 13.39 | 0 | 13.3 |
+| 20261211-195757-snake3d-candidate | snake3d | candidate | a2a7305 | 35 | 18.353 | 1 | 12.8 |
+| 20261211-195826-snake3d-greedy | snake3d | greedy | a2a7305 | 28 | 23.037 | 2 | 906.3 |
+| 20261211-195948-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | -131.525 | 6 | 14.5 |
+| 20261211-200022-snake3d-greedy | snake3d | greedy | a2a7305 | 60 | 5.644 | 12 | 676.8 |
+| 20261211-200252-snake3d-candidate | snake3d | candidate | a2a7305 | 4 | 0.0 | 1 | 14.3 |
+| 20261211-200308-snake3d-candidate | snake3d | candidate | a2a7305 | 54 | 4.321 | 1 | 11.0 |
+| 20261211-200408-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | 2.288 | 0 | 13.1 |
+| 20261211-200522-snake3d-candidate | snake3d | candidate | a2a7305 | 57 | 2.036 | 3 | 11.5 |
+| 20261211-200522-snake3d-greedy | snake3d | greedy | a2a7305 | 60 | 2.424 | 3 | 936.4 |
+| 20261211-200725-snake3d-candidate | snake3d | candidate | a2a7305 | 60 | 6.0 | 0 | 7.7 |
+| 20261211-200821-snake3d-candidate | snake3d | candidate | a2a7305 | 4 | 20.0 | 1 | 6.4 |
+| 20261211-200826-snake3d-greedy | snake3d | greedy | a2a7305 | 22 | -5.857 | 5 | 1045.1 |
+
+Средние очки за тик по стратегиям:
+  candidate: 7.556 (запусков: 22)
+  greedy: 2.111 (запусков: 15)
