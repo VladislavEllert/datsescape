@@ -53,7 +53,7 @@ KEEP_AWAY = 5         # на перезарядке держимся не бли
 DASH_COST = 0.02
 IDLE_SHARE = 0.6      # ожидание выгоднее удара, только если подготовка заметно лучше
 STUCK_TURNS = 5
-CALC_LIMIT = 0.3      # с, после этого считаем без покрытия будущих клеток врага
+CALC_LIMIT = 0.24     # с на прогнозы, остальное оставляем на статическую оценку и патруль
 
 # Вероятность, что мы добьём врага с таким HP за 8 ходов, если не бить сейчас.
 _FOE = ((0, 1.0), (20, 0.5), (30, 0.45), (50, 0.38), (70, 0.17), (80, 0.12), (1000, 0.07))
@@ -237,7 +237,7 @@ class _Plan:
 
     def future(self, e: Mouse) -> list:
         if e.id not in self.futures:
-            self.futures[e.id] = [] if time.monotonic() > self.limit else _futures(self.field, e, self.ours)
+            self.futures[e.id] = [] if not self.limit else _futures(self.field, e, self.ours)
         return self.futures[e.id]
 
     def foe(self, eid: str) -> float:
@@ -483,7 +483,15 @@ def _choose_move(plan: _Plan, pull: _Pull | None, m: Mouse, stop: set, blockers:
         options.append((m.pos, m.facing, "heal", hp, plan.loss_now(m, m.facing, hp)))
     options += [(c, f, "move", m.hp, moving_now) for c, f in _end_states(plan.field, m, stop)]
     best = None
-    for c, f, action, hp, loss in options:
+    for i, (c, f, action, hp, loss) in enumerate(options):
+        if i % 8 == 0 and plan.limit and time.monotonic() >= plan.limit:
+            # Не сравниваем варианты одной мыши с прогнозом и без него.
+            # Пересчитываем только её, сохраняя уже выбранные удары и линии обзора.
+            plan.limit = 0.0
+            plan.futures.clear()
+            plan._risk.clear()
+            plan._hits.clear()
+            return _choose_move(plan, pull, m, stop, blockers, lanes, home, outnumbered)
         ready, target = plan.prepare(m, c, f, blockers) if m.immunity <= 8 else (0.0, None)
         value = ready * readiness - loss - plan.loss_next(m, c, f, hp)
         if pull and (plan.trade or not outnumbered and not cooling):
@@ -775,7 +783,9 @@ def slayer(arena: Arena, world: World, deadline: float) -> tuple[list[dict], boo
             # Движения отправляем вместе с отзывом: по схеме API сервер их пропустит, а если отзыв
             # не действует, ход не пропадёт. Рывков тут нет: отказ с рывком выключил бы повороты
             # в run.py.
-            return _act(arena, world, deadline, attack=False)[0], True
+            if not attacks:
+                return cmds, True
+            return _act(arena, world, min(deadline, time.monotonic()), attack=False)[0], True
         world.recall_wait += 1
     else:
         world.recall_wait = 0

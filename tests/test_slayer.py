@@ -4,6 +4,26 @@ from bot.games.datsescape.slayer import _restart_pays
 from bot.games.datsescape.world import World
 
 
+def test_test48_recall_threshold_with_expired_forecast_budget():
+    """Реальные снимки отказа тройке и принятого отзыва двойки."""
+    from pathlib import Path
+
+    from bench.replay_check import replay_states
+    from bench.round_summary import load
+
+    run = Path(__file__).resolve().parents[1] / "runs/20261212-153742-datsescape-slayer"
+    _, rows = load(run)
+    decisions = {}
+    for a, w in replay_states(rows):
+        if a.turn in (78, 94):
+            cmds, recall = STRATEGIES["slayer"](a, w, 0.0)
+            assert cmds
+            decisions[a.turn] = (len(a.mice), recall)
+        if a.turn >= 94:
+            break
+    assert decisions == {78: (3, False), 94: (2, True)}
+
+
 def mouse(i, pos, facing="right", **extra):
     return {"id": str(i), "position": list(pos), "facing": facing, "speed": 5, "hp": 100, **extra}
 
