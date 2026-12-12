@@ -37,6 +37,9 @@ class World:
         self.blocked_goal: dict[Cell, int] = {}  # цель -> ход, до которого её не выбираем
         self.last_pos: dict[str, Cell] = {}
         self.turn = 0
+        self.isolated_since: int | None = None
+        self.isolated_ids: frozenset[str] = frozenset()
+        self.isolated_turn = -1
         self.spawn_immunity = 5  # старые записи до изменения баланса
         self._center: Cell | None = None
         self._radius: float | None = None

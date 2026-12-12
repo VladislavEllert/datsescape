@@ -102,7 +102,7 @@ def _dash_search(world: World, start, avoid: set, max_steps: int):
     return parent, cost
 
 
-def _plan_dashes(options: list[dict], in_spawn: set) -> list[dict]:
+def _plan_dashes(options: list[dict], in_spawn: set, *, aggressive=False) -> list[dict]:
     """Сначала убийства (наборы до 3 рывков по одной цели), затем полезные одиночные удары."""
     chosen: list[dict] = []
     used_m: set = set()
@@ -140,12 +140,14 @@ def _plan_dashes(options: list[dict], in_spawn: set) -> list[dict]:
                     break
         if best is None:
             break
+        if aggressive:
+            del by_enemy[best[1][0]["e"].id]
         for o in best[1]:
             chosen.append(o)
             used_m.add(o["m"].id)
             used_end.add(o["end"])
     # одиночные удары без убийства: только без буста и если удар заметный
-    hit_hp: dict[str, int] = {}
+    hit_hp: dict[str, int] = {o["e"].id: 0 for o in chosen} if aggressive else {}
     rest = sorted((o for o in options if o["m"].id not in used_m and not o["boost"]
                    and o["m"].id not in in_spawn),
                   key=lambda o: (-o["dmg"], o["e"].hp, o["steps"]))
@@ -155,7 +157,8 @@ def _plan_dashes(options: list[dict], in_spawn: set) -> list[dict]:
         hp = hit_hp.get(o["e"].id, o["e"].hp)
         if hp <= 0:
             continue
-        if o["dmg"] >= 30 or hp - o["dmg"] <= HEAL_HP:
+        if (o["dmg"] >= 30 or hp - o["dmg"] <= HEAL_HP
+                or (aggressive and not o["m"].immunity and o["steps"] <= 4)):
             chosen.append(o)
             used_m.add(o["m"].id)
             used_end.add(o["end"])
@@ -183,11 +186,47 @@ def hybrid(arena: Arena, world: World, deadline: float) -> tuple[list[dict], boo
     return hunter(arena, world, deadline, carriers=_carriers(arena, world))
 
 
+def predator(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bool]:
+    """Возвращаем полный отряд только после непрерывной серии пустых обзоров."""
+    ids = frozenset(m.id for m in arena.mice)
+    isolated = (0 < len(ids) <= 2 and not arena.enemies
+                and all(not m.immunity and not world.in_spawn(m.id) for m in arena.mice))
+    if not isolated:
+        world.isolated_since = None
+    elif (ids != world.isolated_ids or world.isolated_since is None
+          or arena.turn != world.isolated_turn + 1):
+        world.isolated_since = arena.turn
+    world.isolated_turn, world.isolated_ids = arena.turn, ids
+    if (world.isolated_since is not None and arena.turn < 875
+            and arena.turn - world.isolated_since + 1 >= (6 if len(ids) == 1 else 10)):
+        world.isolated_since = None
+        return [], True
+    return hunter(arena, world, deadline, aggressive=True)
+
+
+def _line_up(m: Mouse, enemy: Mouse, path: list, stop: set) -> list:
+    """Выбираем последний шаг вдоль прямого участка до цели для следующего рывка."""
+    if m.dash_cooldown > 1 or enemy.immunity > 1:
+        return []
+    cells = [m.pos] + path
+    # На повороте иногда нужен ещё один шаг, иначе цель останется за углом.
+    for i in (len(path) - 2, len(path) - 1):
+        if not 1 <= i <= m.speed:
+            continue
+        if cells[i] in stop:
+            continue
+        direction = (cells[i][0] - cells[i - 1][0], cells[i][1] - cells[i - 1][1])
+        if all((b[0] - a[0], b[1] - a[1]) == direction
+               for a, b in zip(cells[i:], cells[i + 1:])):
+            return path[:i]
+    return []
+
+
 def hunter(arena: Arena, world: World, deadline: float,
            extra_occupied: frozenset | set = frozenset(), *,
-           carriers: set[str] | None = None) -> tuple[list[dict], bool]:
+           carriers: set[str] | None = None, aggressive=False) -> tuple[list[dict], bool]:
     """extra_occupied — клетки других наших мышей, которых нет в arena.mice (v5 diver_split)."""
-    if world.exit and carriers is None:  # выход найден: старая логика сдачи монет
+    if world.exit and carriers is None and not aggressive:
         return runner(arena, world, deadline)
     carriers = carriers or set()
     cmds: list[dict] = []
@@ -206,10 +245,15 @@ def hunter(arena: Arena, world: World, deadline: float,
     done: set = set()
     ends: set = set()
     # Пустые сборщики и мыши в спавне участвуют только в добивании.
-    for o in _plan_dashes(options, in_spawn | carriers):
+    attacks = _plan_dashes(options, in_spawn | carriers, aggressive=aggressive)
+    damage = {}
+    for o in attacks:
         cmds.append(mouse_cmd(o["m"].id, path=o["path"], target=o["e"].id, boost=o["boost"]))
         done.add(o["m"].id)
         ends.add(o["end"])
+        if aggressive and not o["e"].equipment.get("armor"):
+            eid = o["e"].id
+            damage[eid] = damage.get(eid, 0) + o["dmg"]
 
     center = world.center()
     radius = world.radius()
@@ -249,7 +293,10 @@ def hunter(arena: Arena, world: World, deadline: float,
         prey = []
         for e in arena.enemies:
             c = cost.get(e.pos)
-            wounded = e.hp <= WOUNDED_HP
+            hp = e.hp - damage.get(e.id, 0)
+            if hp <= 0:
+                continue
+            wounded = hp <= WOUNDED_HP
             if c is None or c > (WOUNDED_RADIUS if wounded else HUNT_RADIUS) or e.equipment.get("armor", 0):
                 continue
             if chasers.get(e.id, 0) >= (WOUNDED_CHASERS if wounded else CHASERS_PER_ENEMY):
@@ -257,11 +304,20 @@ def hunter(arena: Arena, world: World, deadline: float,
             arrive = max(1, c // (m.speed * 2))
             if m.dash_cooldown > arrive + 1 or e.immunity > arrive + 1:
                 continue
-            prey.append((c + e.hp / 4 - 5 * e.coins - (15 if wounded else 0), e))
+            if aggressive:
+                # Убийство стоит одно очко независимо от груза жертвы.
+                score = c + hp / 4 - (24 if wounded else 0) + 4 * chasers.get(e.id, 0)
+            else:
+                score = c + e.hp / 4 - 5 * e.coins - (15 if wounded else 0)
+            prey.append((score, e))
         if prey:
             _, e = min(prey, key=lambda t: t[0])
             chasers[e.id] = chasers.get(e.id, 0) + 1
             full = path_to(parent, e.pos)
+            if aggressive:
+                setup = _line_up(m, e, full, stop)
+                if setup and _go(cmds, m, setup, stop, ends):
+                    continue
             path = full[: max(0, len(full) - 2)][: m.speed]
             if path and _go(cmds, m, path, stop, ends):
                 continue

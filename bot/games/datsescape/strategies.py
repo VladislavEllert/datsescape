@@ -274,10 +274,11 @@ STRATEGIES["runner_hunt"] = runner_hunt
 
 
 # v4: охота на внешнем кольце, рывки с поворотом, обход непроверенных клеток (hunter.py)
-from bot.games.datsescape.hunter import hunter, hybrid  # noqa: E402
+from bot.games.datsescape.hunter import hunter, hybrid, predator  # noqa: E402
 
 STRATEGIES["hunter"] = hunter
 STRATEGIES["hybrid"] = hybrid
+STRATEGIES["predator"] = predator
 
 
 # v5: весь отряд колонной к выходу в центре, сдача монет (diver.py); diver_split — 3 ныряют, 2 охотятся
