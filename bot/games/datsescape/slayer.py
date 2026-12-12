@@ -51,6 +51,9 @@ GROUP = 12            # кучей считаем своих в этом рад�
 CONTACT = 8           # враг ближе — мышь в бою и к своим не возвращается
 KEEP_AWAY = 5         # на перезарядке держимся не ближе: 74% смертей в 1–3 хода после рывка
 DASH_COST = 0.02
+EARLY_COST = 0.02     # за каждый ход иммунитета, который сгорает из-за несмертельного удара. Раньше такие
+                      # удары ждали 2 ходов до конца: на 3–5-м ходу отряда враг рядом в 67–80%
+                      # случаев, а рывков 0,3 за ход против 0,95 потом (test-46…52)
 IDLE_SHARE = 0.6      # ожидание выгоднее удара, только если подготовка заметно лучше
 STUCK_TURNS = 5
 SEND_RESERVE = 0.56  # test-51: 15 из 21 команд при nextTurnIn < 0,8 с опоздали
@@ -277,9 +280,11 @@ class _Plan:
         loss = _table(_OWN, hp) - sum(p * _table(_OWN, h) for h, p in state.items())
         return self.caution * loss - heal
 
-    def loss_next(self, m: Mouse, p: Cell, facing: str, hp: int | None = None) -> float:
-        """Ожидаемая потеря от рывков следующего хода в клетке p."""
-        if m.immunity > 1:
+    def loss_next(self, m: Mouse, p: Cell, facing: str, hp: int | None = None,
+                  exposed: bool = False) -> float:
+        """Ожидаемая потеря от рывков следующего хода в клетке p.
+        exposed — мышь снимет иммунитет своей атакой."""
+        if m.immunity > 1 and not exposed:
             return 0.0
         hp = hp or m.hp
         key = (m.id, p, facing, hp)
@@ -388,6 +393,9 @@ def _choose_attacks(plan: _Plan, options: list[dict], idle: dict[str, float], in
         o["cost"] = (DASH_COST + (0.05 if o["boost"] else 0) + stay + idle[m.id]
                      - (0.04 if e.dash_cooldown else 0)
                      + 0.7 * plan.loss_next(m, o["end"], m.facing))
+        # Несмертельный удар под иммунитетом: мышь станет уязвимой раньше срока.
+        o["early"] = (0.7 * plan.loss_next(m, o["end"], m.facing, exposed=True) + EARLY_COST * (m.immunity - 1)
+                      if m.immunity > 2 else 0.0)
         o["lethal"] = False
         by_enemy.setdefault(e.id, []).append(o)
     chosen: list[dict] = []
@@ -404,10 +412,9 @@ def _choose_attacks(plan: _Plan, options: list[dict], idle: dict[str, float], in
                     e = group[0]["e"]
                     hp = min((h for h in plan.hp[e.id] if h > 0), default=0)
                     value, lethal, full = _attack_value(plan, group, hp)
-                    if not lethal and any(o["m"].id in in_spawn or o["boost"] or o["m"].immunity > 2
-                                          for o in group):
+                    if not lethal and any(o["m"].id in in_spawn or o["boost"] for o in group):
                         continue
-                    score = value - sum(o["cost"] for o in group)
+                    score = value - sum(o["cost"] + (0 if lethal else o["early"]) for o in group)
                     if score > 0 and (best is None or score > best[0]):
                         best = (score, group, lethal, full)
         if best is None:

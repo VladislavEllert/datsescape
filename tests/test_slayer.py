@@ -286,3 +286,16 @@ def test_enclosed_mouse_still_sends_commands_and_leaves():
         assert cmds and not recall
         moved = moved or any("path" in c for c in cmds)
     assert moved
+
+
+def test_early_strike_gives_up_immunity_only_when_it_pays():
+    """Под долгим иммунитетом бьём в спину, а слабый удар в лоб не тратит защиту."""
+    def target(facing):
+        foe = mouse("e", (12, 10), facing, immunityTurns=0, dashCooldown=3, seenBy=["1"])
+        a = arena(20, [mouse(1, (8, 10), immunityTurns=5)], [foe])
+        w = World()
+        w.update(a)
+        return [c for c in STRATEGIES["slayer"](a, w, float("inf"))[0] if "target" in c]
+
+    assert target("right")
+    assert not target("left")

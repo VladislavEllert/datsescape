@@ -20,7 +20,8 @@ from bot.games.datsescape.strategies import STRATEGIES
 from bot.games.datsescape.world import World
 
 TURN_BUDGET = 0.6       # доля времени до следующего хода на расчёт
-NO_GAME_SLEEP = 10.0    # errCode 23: нет активного раунда, ждём
+NO_GAME_SLEEP = 3.0     # errCode 23: нет активного раунда, ждём (10 с стоили бы до 6 ходов на старте)
+NET_FAIL_SLEEP = 0.05   # сервер не ответил: ход уже потерян, паузу держат таймаут и лимит запросов
 NO_GAME = 23
 CHAMPION_FILE = Path(__file__).with_name("CHAMPION")  # имя стратегии по умолчанию
 
@@ -87,7 +88,7 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int, exit_on_round_
             if exit_on_round_end and played and code == NO_GAME:
                 print("раунд закончился")
                 return 0
-            time.sleep(NO_GAME_SLEEP if code == NO_GAME else 1.0)
+            time.sleep(NO_GAME_SLEEP if code == NO_GAME else NET_FAIL_SLEEP if res.status == 0 else 1.0)
             continue
         if exit_on_round_end and played and world.round_id and a.round_id != world.round_id:
             print("начался новый раунд")
