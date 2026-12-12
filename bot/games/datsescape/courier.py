@@ -17,6 +17,15 @@ def _supply(m: Mouse, item: list) -> int:
 
 
 def courier(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bool]:
+    return _route(arena, world, collect_bags=False)
+
+
+def scavenger(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bool]:
+    """Собирать скрытую добычу до выхода из внешних коридоров."""
+    return _route(arena, world, collect_bags=True)
+
+
+def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], bool]:
     from bot.games.datsescape.hunter import _go, _open_path
     from bot.games.datsescape.strategies import _ball_lanes
 
@@ -25,6 +34,17 @@ def courier(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bo
         return [], False
     lanes = _ball_lanes(arena, world)
     loot = _loot(arena, world)
+    if collect_bags:
+        # В 107/110 наблюдений при входе на внешне пустой мешок появился лут.
+        # Удаляем невидимые цели спустя 12 ходов и при повторном обзоре.
+        visible = set(arena.cells)
+        world.hidden_bags = {p: turn for p, turn in world.hidden_bags.items()
+                             if arena.turn - turn <= 12 and p not in visible}
+        for bag in arena.bags:
+            if not (bag.coins or bag.cheese or any(bag.items.values())):
+                world.hidden_bags[bag.pos] = arena.turn
+        for cell in world.hidden_bags:
+            loot.setdefault(cell, [0, 0, set()])
     for name, cells in arena.items.items():
         for cell in cells:
             loot.setdefault(cell, [0, 0, set()])[2].add(name if name == "boots" else name.removesuffix("s"))
@@ -48,7 +68,10 @@ def courier(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bo
         avoid = blocked.copy()
         if fragile:
             avoid.update(c for c in world.hazards if arena.turn - world.hazard_turn.get(c, -99) > 3)
-        parent, cost = world.dijkstra(m.pos, avoid=avoid, new_cost=3 if fragile else 1,
+        new_cost = 3 if fragile else 1
+        if collect_bags and m.coins:
+            new_cost += min(m.coins, 5) if fragile else 1
+        parent, cost = world.dijkstra(m.pos, avoid=avoid, new_cost=new_cost,
                                       max_cost=220, penalty=world.hazard_cost())
         exits = [c for c in cost if c not in stop and abs(c[0] - center[0]) <= 2
                  and abs(c[1] - center[1]) <= 2]
@@ -62,6 +85,15 @@ def courier(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bo
             if cell not in cost or cell in stop or cell in targets or cell == m.pos:
                 continue
             value = _supply(m, item)
+            if collect_bags:
+                if cell in world.hazards:
+                    continue
+                if cell in world.hidden_bags and not world.visits.get(cell):
+                    empty_slots = sum(not m.equipment.get(k) for k in ("belt", "boots", "armor", "cap"))
+                    space = 5 + 2 * m.equipment.get("belt", 0) - m.coins
+                    value += 7 * empty_slots + 5 * min(3, max(0, space))
+                if item[1] and not m.cheese:
+                    value += 25
             detour = cost[cell] + dist(cell, center) - radius
             if value and cost[cell] <= 65 and detour < value:
                 offers.append((detour - value, cell))

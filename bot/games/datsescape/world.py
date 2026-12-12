@@ -26,6 +26,7 @@ class World:
         self.walls: set[Cell] = set()
         self.coins: dict[Cell, int] = {}
         self.cheese: dict[Cell, int] = {}
+        self.hidden_bags: dict[Cell, int] = {}
         self.hazards: set[Cell] = set()  # клетки сработавших люков/телепортов
         self.hazard_turn: dict[Cell, int] = {}  # ловушка -> ход арены, в котором узнали о срабатывании
         self.spawn: set[Cell] = set()    # где появлялся отряд: туда снаружи не войти

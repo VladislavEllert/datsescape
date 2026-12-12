@@ -285,3 +285,20 @@ def test_teleport_under_mouse_uses_previous_tick_only():
         world.update(arena)
         world.note_moves(arena.moves, [])
         assert world.hazards == ({(1, 1)} if gap == 1 else set())
+
+
+def test_scavenger_targets_hidden_bag_and_forgets_empty_cell():
+    from bot.games.datsescape.strategies import STRATEGIES
+
+    world = World()
+    arena = parse_arena(dict(RAW, size=[823, 823], coins=[], bags=[{"position": [3, 1]}]))
+    world.update(arena)
+    world.left_spawn.add("m1")
+    strategy = STRATEGIES["scavenger"]
+    cmds, _ = strategy(arena, world, time.monotonic() + 0.5)
+    assert cmds[0]["path"][-1] == [3, 1]
+    arena.bags.clear()
+    arena.turn += 1
+    world.update(arena)
+    strategy(arena, world, time.monotonic() + 0.5)
+    assert not world.hidden_bags
