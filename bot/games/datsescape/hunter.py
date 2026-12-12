@@ -32,6 +32,13 @@ NEW_COST = 3          # шаг по непроверенной клетке пр
 SEARCH_COST = 90      # обрезка Dijkstra для движения
 HUNT_RADIUS = 30      # погоня: стоимость пути до врага
 CHASERS_PER_ENEMY = 2
+# v21: раненый враг (HP ≤ 50) убивается одним ударом в спину/сбоку, а кредит за убийство даёт
+# только урон хода смерти. test-6: раненых врагов видели ~600 раз за раунд, атаковали 115;
+# чаще всего рядом были только наши мыши на перезарядке, остальные патрулировали в стороне.
+WOUNDED_HP = 50
+WOUNDED_RADIUS = 60
+WOUNDED_CHASERS = 4
+FACE_RADIUS = 12      # стоящая мышь разворачивается к ближайшему видимому врагу в этом радиусе
 TRAIL_TURNS = 25      # сколько ходов помним, где видели врага
 RING_BAND = 25        # патрулируем фронтир не глубже R - RING_BAND: test-3 при R≈438 на r 380–420
                       # 41 люк, на r 420–440 — 6 при большем числе наших ходов там
@@ -117,7 +124,7 @@ def _plan_dashes(options: list[dict], in_spawn: set) -> list[dict]:
             if not opts:
                 continue
             e = opts[0]["e"]
-            for k in (1, 2, 3):
+            for k in (1, 2, 3, 4):
                 found = None
                 for group in combinations(opts, k):
                     if len({o["m"].id for o in group}) < k or len({o["end"] for o in group}) < k:
@@ -213,18 +220,19 @@ def hunter(arena: Arena, world: World, deadline: float,
 
         parent, cost = world.dijkstra(m.pos, avoid=avoid, new_cost=NEW_COST, max_cost=SEARCH_COST)
 
-        # 4. погоня
+        # 4. погоня (раненых — дальше и толпой)
         prey = []
         for e in arena.enemies:
             c = cost.get(e.pos)
-            if c is None or c > HUNT_RADIUS or e.equipment.get("armor", 0):
+            wounded = e.hp <= WOUNDED_HP
+            if c is None or c > (WOUNDED_RADIUS if wounded else HUNT_RADIUS) or e.equipment.get("armor", 0):
                 continue
-            if chasers.get(e.id, 0) >= CHASERS_PER_ENEMY:
+            if chasers.get(e.id, 0) >= (WOUNDED_CHASERS if wounded else CHASERS_PER_ENEMY):
                 continue
             arrive = max(1, c // (m.speed * 2))
             if m.dash_cooldown > arrive + 1 or e.immunity > arrive + 1:
                 continue
-            prey.append((c + e.hp / 10 - 5 * e.coins, e))
+            prey.append((c + e.hp / 4 - 5 * e.coins - (15 if wounded else 0), e))
         if prey:
             _, e = min(prey, key=lambda t: t[0])
             chasers[e.id] = chasers.get(e.id, 0) + 1
@@ -263,7 +271,23 @@ def hunter(arena: Arena, world: World, deadline: float,
             if _go(cmds, m, path_to(parent, goal)[: m.speed], stop, ends):
                 continue
         ends.add(m.pos)
+        _face_enemy(cmds, m, arena.enemies)
     return cmds, False
+
+
+def _face_enemy(cmds: list, m: Mouse, enemies: list) -> None:
+    """Стоящая мышь смотрит на ближайшего врага: он в обзоре (цель рывка должна быть видна
+    самой мыши) и его удар придётся в лоб (20 вместо 30–50)."""
+    near = [e for e in enemies if abs(e.pos[0] - m.pos[0]) + abs(e.pos[1] - m.pos[1]) <= FACE_RADIUS]
+    if not near:
+        return
+    e = min(near, key=lambda e: abs(e.pos[0] - m.pos[0]) + abs(e.pos[1] - m.pos[1]))
+    d = FACING.get(m.facing)
+    if d and (e.pos[0] - m.pos[0]) * d[0] + (e.pos[1] - m.pos[1]) * d[1] > 0:
+        return  # уже перед головой
+    f = _facing_to(m.pos, e.pos)
+    if f and f != m.facing:
+        cmds.append(mouse_cmd(m.id, facing=f))
 
 
 def _open_path(world: World, start, center, avoid: set, radius: int = 12) -> list:
