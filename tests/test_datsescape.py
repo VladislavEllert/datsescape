@@ -355,3 +355,48 @@ def test_replay_maps_wall_to_recorded_path_only_on_adjacent_turns():
     assert (2, 1) not in next(states)[1].walls
     assert (2, 1) in next(states)[1].walls
     assert (1, 2) not in next(states)[1].walls
+
+
+def test_summary_distinguishes_exit_death_and_missing_ticks(tmp_path):
+    import json
+    from bench.round_summary import summarize
+
+    (tmp_path / "meta.json").write_text("{}")
+    rows = []
+    for turn, pos, move in [(1, [1, 1], None), (2, None, None),
+                            (3, [8, 8], None), (4, None, {"alive": False}),
+                            (5, [9, 9], None), (7, None, {"alive": False}),
+                            (8, [7, 10], None), (9, None, {"position": [8, 10]})]:
+        mouse = dict(RAW["mice"][0], position=pos, hp=50, pocket={"coins": 4})
+        arena = dict(RAW, size=[21, 21], turnNo=turn, mice=[mouse] if pos else [],
+                     moves=[dict(move, mouseId="m1")] if move else [])
+        rows.append(json.dumps(dict(kind="tick", turn=turn, arena=arena, round="r")))
+    (tmp_path / "ticks.jsonl").write_text("\n".join(rows))
+    result = summarize(tmp_path)
+    assert result["evacuated_mice_guess"] == 1
+    assert result["min_loaded_radius"] == 1.4
+    assert result["carrier_deaths"] == 1
+    assert result["coins_at_death"] == 4
+    assert result["wounded_without_cheese_ticks"] == 4
+
+
+def test_scavenger_assigns_cheese_before_bags_and_leaves_only_option_for_carrier():
+    from bot.games.datsescape.courier import scavenger
+
+    def plan(hazard=False, near_exit=False):
+        scout = dict(RAW["mice"][0], id="a", position=[5, 1], immunityTurns=1)
+        carrier = dict(scout, id="b", position=[1, 1], pocket={"coins": 5, "cheese": 1})
+        arena = parse_arena(dict(RAW, size=[23, 3] if near_exit else [823, 823],
+                                 mice=[scout, carrier], traps=[], walls=[], coins=[],
+                                 cells=[[x, 1] for x in range(1, 12)],
+                                 cheese=[[4, 1], [10, 1]], bags=[{"position": [6, 1]}]))
+        world = World()
+        world.update(arena)
+        if hazard:
+            world.hazards.add((8, 1))
+        cmds, _ = scavenger(arena, world, time.monotonic() + 0.5)
+        return {cmd["id"]: cmd["path"][-1] for cmd in cmds}
+
+    assert plan() == {"a": [10, 1], "b": [4, 1]}
+    assert plan(hazard=True)["a"] == [4, 1]
+    assert plan(near_exit=True)["a"] == [9, 1]

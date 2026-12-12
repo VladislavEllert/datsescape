@@ -25,6 +25,42 @@ def scavenger(arena: Arena, world: World, deadline: float) -> tuple[list[dict], 
     return _route(arena, world, collect_bags=True)
 
 
+def _assign_cheese(arena, world, plans, blocked, occupied, center):
+    """Распределить видимый сыр на один ход. Маска занятых мышей даёт до 32 состояний."""
+    cells = arena.cheese.keys() - occupied
+    if not cells:
+        return {}
+    offers = {}
+    avoid = blocked | world.hazards
+    for i, (m, _, _) in enumerate(plans):
+        if m.cheese >= 2 + 2 * m.equipment.get("belt", 0):
+            continue
+        if not any(dist(m.pos, cell) <= m.speed for cell in cells):
+            continue
+        # В основном поиске стоимость учитывает риск и не равна числу шагов.
+        parent, steps = world.dijkstra(m.pos, avoid=avoid, new_cost=1, max_cost=m.speed)
+        for cell in sorted(cells & steps.keys()):
+            path = path_to(parent, cell)
+            risk = sum(p not in world.safe for p in path)
+            detour = len(path) + dist(cell, center) - dist(m.pos, center)
+            priority = (int(not m.cheese and m.hp <= 50), int(not m.cheese),
+                        m.coins, -risk, -detour)
+            offers.setdefault(cell, []).append((i, m.id, path, priority))
+
+    # Каждая клетка участвует один раз. Для одной маски храним лучший набор путей.
+    states = {0: ((0, 0, 0, 0, 0), {})}
+    for options in offers.values():
+        for mask, (score, paths) in list(states.items()):
+            for i, mid, path, priority in options:
+                if mask & (1 << i):
+                    continue
+                new = mask | (1 << i)
+                total = tuple(a + b for a, b in zip(score, priority))
+                if new not in states or total > states[new][0]:
+                    states[new] = total, {**paths, mid: path}
+    return max(states.values(), key=lambda pair: (len(pair[1]), pair[0]))[1]
+
+
 def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], bool]:
     from bot.games.datsescape.strategies import _ball_lanes
     from bot.games.datsescape.hunter import _go, _open_path
@@ -60,6 +96,7 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
     targets = set()
     ends = set()
     cmds = []
+    plans = []
     # Здоровые разведчики без груза первыми резервируют направления.
     for m in sorted(arena.mice, key=lambda mouse: (mouse.coins, -mouse.hp, mouse.id)):
         stop = (occupied - {m.pos}) | ends
@@ -86,6 +123,19 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
         if exits:
             _go(cmds, m, path_to(parent, min(exits, key=cost.get)), stop, ends)
             continue
+        plans.append((m, parent, cost))
+
+    if collect_bags:
+        supply = _assign_cheese(arena, world, plans, blocked, occupied | ends, center)
+        for mid, path in supply.items():
+            ends.add(path[-1])
+            cmds.append(mouse_cmd(mid, path=path))
+    else:
+        supply = {}
+    for m, parent, cost in plans:
+        if m.id in supply:
+            continue
+        stop = (occupied - {m.pos}) | ends
         # Цена крюка включает обратный путь, если добыча уводит от центра.
         radius = dist(m.pos, center)
         offers = []

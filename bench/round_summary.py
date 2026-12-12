@@ -11,6 +11,7 @@ import argparse
 import collections
 import gzip
 import json
+import math
 from pathlib import Path
 
 
@@ -28,6 +29,9 @@ def summarize(run: Path) -> dict:
     steps = dashes = deaths = evac = 0
     trap = collections.Counter()
     coins_seen, max_carried, prev_ids, prev_round = set(), 0, {}, None
+    prev_turn = None
+    min_radius = min_loaded = None
+    carrier_deaths = coins_at_death = wounded = unsupplied = 0
     for t in ticks:
         a = t["arena"]
         for mv in a.get("moves") or []:
@@ -42,10 +46,35 @@ def summarize(run: Path) -> dict:
             prev_ids, prev_round = {}, t.get("round")
         ids = {m["id"]: m for m in a.get("mice") or []}
         moves = {mv.get("mouseId"): mv for mv in a.get("moves") or []}
-        for mid in prev_ids:
+        size = a.get("size")
+        center = (size[0] // 2, size[1] // 2) if size else None
+        for mouse in ids.values():
+            pocket = mouse.get("pocket") or {}
+            loaded = pocket.get("coins", 0) > 0
+            if loaded and mouse["hp"] <= 50:
+                wounded += 1
+                unsupplied += not pocket.get("cheese")
+            if center:
+                radius = math.dist(mouse["position"], center)
+                if min_radius is None or radius < min_radius:
+                    min_radius = radius
+                if loaded and (min_loaded is None or radius < min_loaded):
+                    min_loaded = radius
+        # После разрыва moves не описывает исход команды предыдущего снимка.
+        if prev_turn is None or t["turn"] != prev_turn + 1:
+            prev_ids = {}
+        prev_turn = t["turn"]
+        for mid, previous in prev_ids.items():
             mv = moves.get(mid, {})
-            if mid not in ids and mv.get("alive", True) and mv.get("reason") not in ("dead", "recalled"):
-                evac += 1
+            coins = (previous.get("pocket") or {}).get("coins", 0)
+            if mv.get("alive") is False or mv.get("reason") == "dead":
+                carrier_deaths += bool(coins)
+                coins_at_death += coins
+            elif mid not in ids and center and mv.get("reason") != "recalled":
+                # Даже исчезновение у выхода остаётся оценкой до лидерборда.
+                pos = mv.get("position") or previous["position"]
+                if max(abs(x - y) for x, y in zip(pos, center)) <= 2:
+                    evac += 1
         prev_ids = ids
         coins_seen |= {tuple(c[:2]) for c in a.get("coins") or []}
         max_carried = max(max_carried, sum((m.get("pocket") or {}).get("coins", 0) for m in ids.values()))
@@ -57,6 +86,10 @@ def summarize(run: Path) -> dict:
         "rejected_moves": sum(1 for t in ticks if t.get("error")),
         "steps": steps, "move_reasons": dict(reasons), "actions": dict(actions),
         "deaths": deaths, "trap_events": dict(trap), "evacuated_mice_guess": evac,
+        "min_radius": round(min_radius, 1) if min_radius is not None else None,
+        "min_loaded_radius": round(min_loaded, 1) if min_loaded is not None else None,
+        "carrier_deaths": carrier_deaths, "coins_at_death": coins_at_death,
+        "wounded_carrier_ticks": wounded, "wounded_without_cheese_ticks": unsupplied,
         "dash_commands": dashes, "coin_cells_seen": len(coins_seen), "max_coins_carried": max_carried,
         "calc_ms_max": max((t.get("calc_ms") or 0 for t in ticks), default=0),
         "calc_cpu_ms_max": max((t["calc_cpu_ms"] for t in ticks if "calc_cpu_ms" in t), default=None),
