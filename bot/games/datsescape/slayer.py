@@ -12,10 +12,13 @@
    хода приходят до движения, поэтому от них помогает только поворот; ход уводит из-под ударов
    следующего хода.
 3. Если врагов поблизости нет, отряд идёт к общей цели и держится вместе.
-4. При ≤2 мышах без добивания отряд отзываем: он убивает 0,034–0,06 за ход против 0,11 у 3+.
+4. Остаток отряда (≤3 мыши, если сервер не откажет) без добивания отзываем, когда новый отряд
+   за оставшиеся ходы принесёт больше, чем стоят штраф и простой. Если тройку отозвать нельзя,
+   она идёт на размен.
 """
 from __future__ import annotations
 
+import math
 import time
 from itertools import combinations
 
@@ -25,8 +28,19 @@ from bot.games.datsescape.hunter import (NEW_COST, RING_BAND, SEARCH_COST, TRAIL
 from bot.games.datsescape.strategies import _ball_lanes, _hit_damage
 from bot.games.datsescape.world import World, path_to
 
-LAST_RECALL_TURN = 875
-RECALL_MICE = 2
+LAST_TURN = 899
+RECALL_IDLE = 10      # 6 ходов от запроса отзыва до нового отряда и ещё ~4 на выход из спавна:
+                      # в первые 10 ходов отряд убивает вдвое реже (test-45, test-46)
+# Убийств за ход по test-45/46. Весь раунд test-46 за вычетом штрафов дал 0,13 за ход, поэтому
+# тройку менять выгодно, а четвёрку (0,17) нет.
+FRESH_RATE = 0.19
+REST_RATE = {1: 0.03, 2: 0.06, 3: 0.08}
+DEATH_RATE = 0.04     # смертей за ход у нового отряда
+LIFE = 90             # примерно столько ходов новый отряд держит темп
+TRADE_CAUTION = 0.1   # доля ожидаемого урона в оценке, когда тройка идёт на размен
+PATROL_TURNS = 25     # дольше к одной цели патруля не идём
+PATROL_MEMORY = 60
+STALE_AFTER = 4       # след не нужен, если через столько ходов клетка пуста
 KILL_WAIT = 0.12      # отзыв откладываем, если следующим ходом убьём с такой пользой…
 KILL_WAIT_TURNS = 3   # …но не дольше стольких ходов подряд
 RECALL_PAUSE = 6      # после отказа ждём 6, 12, 24… ходов и всё это время охотимся
@@ -198,8 +212,10 @@ def _futures(field: _Field, e: Mouse, ours: list[Mouse]) -> list[tuple[Cell, str
 class _Plan:
     """Оценка конечных состояний мышей на один ход."""
 
-    def __init__(self, arena: Arena, world: World, field: _Field, ours: list[Mouse], limit: float):
-        self.field, self.ours = field, ours
+    def __init__(self, arena: Arena, world: World, field: _Field, ours: list[Mouse], limit: float,
+                 trade: bool = False):
+        self.field, self.ours, self.trade = field, ours, trade
+        self.caution = TRADE_CAUTION if trade else 1.0
         self.enemies = [e for e in arena.enemies if any(_man(e.pos, m.pos) <= NEAR for m in ours)]
         self.futures: dict[str, list] = {}
         self.limit = limit
@@ -257,7 +273,9 @@ class _Plan:
                 left = max(0, h - dmg)
                 new[left] = new.get(left, 0.0) + p * q
             state = new
-        return _table(_OWN, m.hp) - sum(p * _table(_OWN, h) for h, p in state.items())
+        heal = _table(_OWN, hp) - _table(_OWN, m.hp)
+        loss = _table(_OWN, hp) - sum(p * _table(_OWN, h) for h, p in state.items())
+        return self.caution * loss - heal
 
     def loss_next(self, m: Mouse, p: Cell, facing: str, hp: int | None = None) -> float:
         """Ожидаемая потеря от рывков следующего хода в клетке p."""
@@ -285,6 +303,7 @@ class _Plan:
             loss += alive * harm(e.pos, e.facing, 0.15)
             for c, f, w in self.future(e):
                 loss += alive * harm(c, f, 0.2 * w)
+        loss *= self.caution
         self._risk[key] = loss
         return loss
 
@@ -468,11 +487,11 @@ def _choose_move(plan: _Plan, pull: _Pull | None, m: Mouse, stop: set, blockers:
     for c, f, action, hp, loss in options:
         ready, target = plan.prepare(m, c, f, blockers) if m.immunity <= 8 else (0.0, None)
         value = ready * readiness - loss - plan.loss_next(m, c, f, hp)
-        if pull and not outnumbered and not cooling:
+        if pull and (plan.trade or not outnumbered and not cooling):
             value += pull.at(c)
         if c in home_map:
             value -= (0.012 if outnumbered else 0.004) * max(0, home_map[c] - 3)
-        if cooling and pull:
+        if cooling and pull and not plan.trade:
             gap = min((_man(e.pos, c) for e in plan.enemies), default=KEEP_AWAY)
             value -= 0.03 * max(0, KEEP_AWAY - gap)
             if ready_enemies:
@@ -502,25 +521,46 @@ def _squad_patrol(cmds: list, mice: list[Mouse], arena: Arena, world: World, fig
     parent, cost = world.dijkstra(leader.pos, avoid=avoid - {leader.pos}, new_cost=NEW_COST,
                                   max_cost=SEARCH_COST)
     goal = None
+    trail = [(c, t) for c, t in world.enemy_trail.items()
+             if turn - t <= TRAIL_TURNS and world.trail_checked.get(c, -1) < t + STALE_AFTER]
     if fighters:
         near = [m.pos for m in fighters if m.pos in cost]
         if near:
             goal = min(near, key=lambda c: cost[c])
+    elif world.patrol:
+        # Держим цель, пока не дошли и нет нового следа: в test-46 отряд по 27 ходов ходил
+        # между двумя старыми следами.
+        old, since, by_trail = world.patrol
+        if (old in cost and _man(old, leader.pos) > 2 and turn - since <= PATROL_TURNS
+                and all(t <= since for _, t in trail)
+                and (not by_trail or any(c == old for c, _ in trail))):
+            goal = old
+    joined = goal is not None and bool(fighters)
+    by_trail = world.patrol[2] if goal is not None and world.patrol else False
     if goal is None:
-        trail = [(c, t) for c, t in world.enemy_trail.items()
-                 if turn - t <= TRAIL_TURNS and cost.get(c, 0) > 3 and c not in stop]
-        if trail:
-            goal = min(trail, key=lambda ct: cost[ct[0]] + 3 * (turn - ct[1]))[0]
+        near = [(c, t) for c, t in trail if cost.get(c, 0) > 3 and c not in stop]
+        if near:
+            goal = min(near, key=lambda ct: cost[ct[0]] + 3 * (turn - ct[1]))[0]
+            by_trail = True
     if goal is None:
         ring = [c for c in world.frontier() if c in cost and c not in stop and c != leader.pos
                 and (center is None or radius is None or
                      ((c[0] - center[0]) ** 2 + (c[1] - center[1]) ** 2) ** 0.5 >= radius - RING_BAND)]
+        ring = [c for c in ring if cost[c] > 5] or ring  # соседние клетки отряд осмотрит по пути
         if ring:
-            goal = min(ring, key=lambda c: cost[c] + 2 * world.visits.get(c, 0))
+            # Недавно осмотренные места дороже: иначе отряд ходит между двумя тупиками.
+            past = [c for c, t in world.patrol_past if turn - t <= PATROL_MEMORY]
+            goal = min(ring, key=lambda c: cost[c] + 2 * world.visits.get(c, 0)
+                       + 25 * sum(_man(c, o) <= 8 for o in past))
     if goal is None:
         far = [c for c in cost if c not in stop and cost[c] >= 5]
         if far:
             goal = min(far, key=lambda c: world.visits.get(c, 0) * 5 + cost[c])
+    if joined or goal is None:
+        world.patrol = None
+    elif world.patrol is None or world.patrol[0] != goal:
+        world.patrol = (goal, turn, by_trail)
+        world.patrol_past = world.patrol_past[-9:] + [(goal, turn)]
     late = any(COHESION < _man(m.pos, leader.pos) <= 40 for m in mice)
     for m in sorted(mice, key=lambda m: (m is not leader, _man(m.pos, leader.pos), m.id)):
         steps = m.speed
@@ -569,14 +609,15 @@ def _walk(cmds: list, m: Mouse, path: list, stop: set, ends: set) -> bool:
     return True
 
 
-def _act(arena: Arena, world: World, deadline: float, attack: bool = True) -> tuple[list[dict], float, bool]:
-    """Команды хода, польза лучшего добивания следующим ходом и есть ли добивание сейчас."""
+def _act(arena: Arena, world: World, deadline: float, attack: bool = True,
+         trade: bool = False) -> tuple[list[dict], float, list[dict]]:
+    """Команды хода, польза лучшего добивания следующим ходом и назначенные рывки."""
     limit = min(deadline - 0.1, time.monotonic() + CALC_LIMIT)
     lanes = _ball_lanes(arena, world)
     in_spawn = {m.id for m in arena.mice if world.in_spawn(m.id)}
     ours = [m for m in arena.mice if m.id not in in_spawn]
     field = _Field(world, arena, lanes)
-    plan = _Plan(arena, world, field, arena.mice, limit)
+    plan = _Plan(arena, world, field, arena.mice, limit, trade)
     avoid = world.hazards | world.spawn | world.own_spawn | lanes
     occupied = {e.pos for e in arena.enemies} | {m.pos for m in arena.mice}
 
@@ -620,7 +661,7 @@ def _act(arena: Arena, world: World, deadline: float, attack: bool = True) -> tu
         gap = min((_man(e.pos, m.pos) for e in arena.enemies), default=99)
         homes[m.id] = _rally(m, ours)
         together = sum(_man(o.pos, m.pos) <= GROUP for o in ours) == len(ours)
-        if gap > CONTACT and not together and homes[m.id]:
+        if gap > CONTACT and not together and homes[m.id] and not (trade and pull.at(m.pos) > 0):
             joining.append(m)
         elif gap <= NEAR or pull.at(m.pos) > 0:
             fighting.append(m)
@@ -629,7 +670,7 @@ def _act(arena: Arena, world: World, deadline: float, attack: bool = True) -> tu
     for m in sorted(fighting, key=lambda m: (m.dash_cooldown > 1, m.dash_cooldown, m.hp, m.id)):
         stop = (occupied - {m.pos}) | ends
         value = _choose_move(plan, pull, m, stop, field.enemy_cells | ends, lanes, homes[m.id],
-                             _balance(m, arena) >= 2)
+                             not trade and _balance(m, arena) >= 2)
         _, c, f, action, target, ready = value
         if action == "move":
             cmds.append(mouse_cmd(m.id, path=_path(field, m, c, f)))
@@ -655,39 +696,94 @@ def _act(arena: Arena, world: World, deadline: float, attack: bool = True) -> tu
     fighters = [m for m in fighting if any(_man(e.pos, m.pos) <= NEAR for e in plan.enemies)]
     _squad_patrol(cmds, patrol, arena, world, fighters, avoid, occupied, ends)
     _unstick(cmds, arena, world, lanes, occupied, ends)
-    return cmds, kill_next, any(o["lethal"] for o in attacks)
+    return cmds, kill_next, attacks
 
 
-def _recall_allowed(arena: Arena, world: World) -> bool:
-    """Учитываем отказы сервера: мыши, которых просили отозвать, остались на карте."""
-    ids = {m.id for m in arena.mice}
-    if world.recall_asked is not None:
-        turn, asked = world.recall_asked
-        if arena.turn > turn:
-            world.recall_asked = None
-            # Новый отряд появляется не раньше чем через 5 ходов, значит, это те же мыши.
-            if ids & asked and arena.turn - turn <= 5:
-                world.recall_until = arena.turn + RECALL_PAUSE * 2 ** min(world.recall_failures, 5)
-                world.recall_failures += 1
-            else:
-                world.recall_failures = 0
-    return (0 < len(ids) <= RECALL_MICE and arena.turn < LAST_RECALL_TURN
-            and arena.turn >= world.recall_until
-            and all(m.immunity <= 1 and not world.in_spawn(m.id) for m in arena.mice))
+def _penalty(score: int, lost: int) -> int:
+    return math.ceil(max(0, score) * 0.005 * lost)
+
+
+def _track(arena: Arena, world: World) -> None:
+    """Счёт сервер не присылает: считаем свои завершённые добивания минус штрафы за отряды.
+    По test-46 так выходит 130 убийств против 129 в таблице."""
+    turn, strikes = world.strikes
+    if arena.turn == turn + 1:
+        landed = {mv.get("mouseId") for mv in arena.moves if mv.get("completed")}
+        visible = {e.id for e in arena.enemies}
+        for eid, hp, armor, hits in strikes:
+            damages = sorted(dmg for mid, dmg in hits if mid in landed)
+            world.score += sum(damages[:-1] if armor else damages) >= hp and eid not in visible
+    world.strikes = (-1, [])
+    if len(arena.mice) > world.squad_now:
+        if world.squad_size:
+            world.score = max(0, world.score - _penalty(world.score, world.squad_size))
+        world.squad_size = len(arena.mice)
+    world.squad_now = len(arena.mice)
+    enemies = {e.pos for e in arena.enemies}
+    for c in world.enemy_trail.keys() & set(arena.cells):
+        if c not in enemies:
+            world.trail_checked[c] = arena.turn
+
+
+def _restart_pays(world: World, turn: int, mice: int) -> bool:
+    """Новый отряд за оставшиеся ходы против остатка. Если раунд кончится раньше, чем остаток
+    погибнет, штраф берут только за уже погибших; отзыв оплачивает весь отряд сразу."""
+    left = LAST_TURN - turn
+    span = min(left, LIFE)
+    size = max(world.squad_size, mice)
+    active = max(0, span - RECALL_IDLE)
+    fresh = (FRESH_RATE * active - _penalty(world.score, size)
+             - _penalty(world.score, min(size, round(DEATH_RATE * active))))
+    rest = REST_RATE.get(mice, FRESH_RATE) * span - _penalty(world.score, size if left > LIFE else size - mice)
+    return fresh > rest
+
+
+def _check_recall(arena: Arena, world: World) -> None:
+    """Разбираем, чем кончился прошлый запрос отзыва, если мыши остались на карте."""
+    if world.recall_asked is None or arena.turn <= world.recall_asked[0]:
+        return
+    turn, asked = world.recall_asked
+    world.recall_asked = None
+    # Новый отряд появляется не раньше чем через 5 ходов, значит, раньше это те же мыши.
+    if not ({m.id for m in arena.mice} & asked and arena.turn - turn <= 5):
+        world.recall_failures = 0
+        return
+    if world.recall_reply and world.recall_reply[0] == turn:
+        _, status, errors = world.recall_reply
+        if any("is for turn" in str(e) for e in errors or []) or (status != 200 and not errors):
+            return  # опоздали или нет связи: это не запрет, просим снова
+    if len(asked) > 2:
+        world.recall_limit = 2  # тройку не отзывает, для 1–2 мышей ничего не меняем
+    else:
+        world.recall_until = arena.turn + RECALL_PAUSE * 2 ** min(world.recall_failures, 5)
+        world.recall_failures += 1
 
 
 def slayer(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bool]:
-    recall = _recall_allowed(arena, world)
-    cmds, kill_next, kill_now = _act(arena, world, deadline)
-    if not recall or kill_now:
-        world.recall_wait = 0
-        return cmds, False
-    if kill_next >= KILL_WAIT and world.recall_wait < KILL_WAIT_TURNS:
+    _track(arena, world)
+    _check_recall(arena, world)
+    n = len(arena.mice)
+    recall = (0 < n <= world.recall_limit and arena.turn >= world.recall_until
+              and all(m.immunity <= 1 and not world.in_spawn(m.id) for m in arena.mice)
+              and _restart_pays(world, arena.turn, n))
+    # Потеря одной мыши из тройки открывает отзыв, поэтому осторожность тут только мешает.
+    trade = n == 3 and world.recall_limit < 3 and _restart_pays(world, arena.turn, 2)
+    cmds, kill_next, attacks = _act(arena, world, deadline, trade=trade)
+    if recall and not any(o["lethal"] for o in attacks):
+        if kill_next < KILL_WAIT or world.recall_wait >= KILL_WAIT_TURNS:
+            world.recall_wait = 0
+            world.recall_asked = (arena.turn, frozenset(m.id for m in arena.mice))
+            # Движения отправляем вместе с отзывом: по схеме API сервер их пропустит, а если отзыв
+            # не действует, ход не пропадёт. Рывков тут нет: отказ с рывком выключил бы повороты
+            # в run.py.
+            return _act(arena, world, deadline, attack=False)[0], True
         world.recall_wait += 1
-        return cmds, False
-    world.recall_wait = 0
-    world.recall_asked = (arena.turn, frozenset(m.id for m in arena.mice))
-    # Движения отправляем вместе с отзывом: по схеме API сервер их пропустит, а если отзыв не
-    # действует, ход не пропадёт. Рывков тут нет: отказ с рывком выключил бы повороты в run.py.
-    cmds, _, _ = _act(arena, world, deadline, attack=False)
-    return cmds, True
+    else:
+        world.recall_wait = 0
+    strikes: dict[str, tuple] = {}
+    for o in attacks:
+        e = o["e"]
+        strikes.setdefault(e.id, (e.id, e.hp, bool(e.equipment.get("armor", 0)), []))[3].append(
+            (o["m"].id, o["dmg"]))
+    world.strikes = (arena.turn, list(strikes.values()))
+    return cmds, False

@@ -121,6 +121,8 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int, exit_on_round_
             continue
         mres = api.move(a.round_id, a.turn, cmds, recall=recall)
         errors = mres.data.get("errors") if isinstance(mres.data, dict) else None
+        if recall:
+            world.recall_reply = (a.turn, mres.status, errors)
         rec.tick(kind="tick", round=a.round_id, turn=a.turn, calc_ms=round(calc_ms, 1),
                  calc_cpu_ms=round(calc_cpu_ms, 1),
                  api_ms=round(res.elapsed_ms + mres.elapsed_ms, 1), status=mres.status,

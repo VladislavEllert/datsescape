@@ -45,6 +45,16 @@ class World:
         self.recall_failures = 0
         self.recall_until = 0
         self.recall_wait = 0
+        self.recall_limit = 3  # при скольких мышах просим отзыв; после отказа тройке — 2 до конца раунда
+        # ответ сервера на запрос отзыва (ход, статус, ошибки), пишет run.py
+        self.recall_reply: tuple[int, int, list | None] | None = None
+        self.score = 0         # оценка своих очков: убийства минус штрафы
+        self.strikes: tuple[int, list] = (-1, [])  # ход и (id цели, HP, броня, [(id мыши, урон)])
+        self.squad_now = 0
+        self.squad_size = 0
+        self.trail_checked: dict[Cell, int] = {}  # след врага -> когда видели клетку пустой
+        self.patrol: tuple[Cell, int, bool] | None = None  # цель патруля, с какого хода, по следу ли
+        self.patrol_past: list[tuple[Cell, int]] = []
         self.stand: dict[str, tuple[Cell, int]] = {}  # id мыши -> (клетка, с какого хода стоит)
         self.spawn_immunity = 5  # старые записи до изменения баланса
         self._center: Cell | None = None

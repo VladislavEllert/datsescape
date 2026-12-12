@@ -1,5 +1,6 @@
 from bot.games.datsescape.api import FACING, parse_arena
 from bot.games.datsescape.strategies import STRATEGIES
+from bot.games.datsescape.slayer import _restart_pays
 from bot.games.datsescape.world import World
 
 
@@ -40,8 +41,95 @@ def far(n):
 def test_small_squad_recalls_at_once_and_full_squad_never():
     assert play(World(), arena(100, far(2)))[1]
     assert play(World(), arena(100, far(1)))[1]
-    assert not play(World(), arena(100, far(3)))[1]
-    assert not play(World(), arena(875, far(1)))[1]
+    assert play(World(), arena(100, far(3)))[1]
+    assert not play(World(), arena(100, far(4)))[1]
+    assert not play(World(), arena(892, far(1)))[1]
+
+
+def ask(w, turn, n, reply=(200, None)):
+    """Ход с n мышами. reply — ответ сервера, если бот попросил отзыв."""
+    cmds, recall = play(w, arena(turn, far(n)))
+    assert cmds
+    if recall:
+        w.recall_reply = (turn, *reply)
+    return recall
+
+
+def test_refused_recall_of_three_does_not_block_recall_of_two():
+    for reply in ((200, None), (400, ["recall is not allowed"])):
+        w = World()
+        assert ask(w, 100, 3, reply)
+        assert not any(ask(w, turn, 3) for turn in range(101, 140))
+        assert ask(w, 140, 2)
+    # Отказ и гибель мыши в одном ходу: просим снова сразу.
+    w = World()
+    assert ask(w, 100, 3) and ask(w, 101, 2)
+    # Новый раунд — новая проверка.
+    a = arena(100, far(3))
+    a.round_id = "next"
+    assert play(w, a)[1]
+
+
+def test_late_or_lost_recall_is_repeated_at_once():
+    late = (200, ["command is for turn 100, the current turn is 101"])
+    for n in (1, 3):
+        for reply in (late, (0, None)):
+            w = World()
+            assert ask(w, 100, n, reply)
+            assert ask(w, 101, n)
+            assert w.recall_failures == 0
+
+
+def test_recall_stops_earlier_with_higher_score_and_more_mice():
+    def last(score, n):
+        w = World()
+        w.score, w.squad_size = score, 7
+        return max(t for t in range(899) if _restart_pays(w, t, n))
+
+    assert last(0, 3) > last(100, 3) > last(200, 3) > 800
+    assert last(100, 1) >= last(100, 2) > last(100, 3)
+
+
+def test_trio_without_recall_goes_for_the_enemy():
+    foes = [mouse(f"e{i}", (14, 8 + i), "left") for i in range(5)]
+    mice = [mouse(i, (4, 9 + i), dashCooldown=3) for i in range(3)]
+
+    def gap(limit):
+        w = World()
+        a = arena(100, mice, foes)
+        w.update(a)
+        w.recall_limit = limit
+        w.recall_until = 101 if limit == 3 else 0
+        cmds, recall = play(w, a)
+        assert not recall
+        return sum(14 - end(a, cmds, str(i))[0][0] for i in range(3))
+
+    assert gap(2) < gap(3)
+
+
+def test_own_score_counts_landed_kills_and_squad_penalty():
+    w = World()
+    foe = mouse("e", (6, 2), hp=30, seenBy=["0"])
+    play(w, arena(100, far(7), [foe]))
+    a = arena(101, far(7))
+    a.moves = [{"mouseId": "0", "action": "dash", "completed": True, "alive": True}]
+    play(w, a)
+    assert w.score == 1
+    play(w, arena(102, far(2)))
+    play(w, arena(108, far(7)))
+    assert w.score == 0
+
+
+def test_patrol_drops_a_trail_already_seen_empty():
+    w = World()
+    foe = mouse("e", (10, 2))
+    pos = {str(i): (2 + i, 2) for i in range(4)}
+    play(w, arena(100, [mouse(i, p) for i, p in pos.items()], [foe], size=60))
+    for turn in range(101, 112):
+        a = arena(turn, [mouse(i, p) for i, p in pos.items()], size=60)
+        cmds, _ = play(w, a)
+        pos = {i: end(a, cmds, i)[0] for i in pos}
+    assert w.patrol and not w.patrol[2]  # цель уже не по следу
 
 
 def test_lethal_dash_goes_before_recall():
@@ -143,6 +231,7 @@ def test_enclosed_mouse_still_sends_commands_and_leaves():
         a.cells = [(5, 5)]
         w.update(a)
         w.left_spawn.add("0")
+        w.recall_until = 999
         w.hazards |= {(4, 5), (6, 5), (5, 4), (5, 6)}
         cmds, recall = STRATEGIES["slayer"](a, w, float("inf"))
         assert cmds and not recall
