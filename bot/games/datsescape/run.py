@@ -68,6 +68,7 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int, exit_on_round_
         if a is None and res.status == 200:
             print(f"арена не разобрана: {str(res.data)[:300]}")
         got_at = time.monotonic()
+        got_cpu = time.process_time()
         if a is None:
             code = res.data.get("errCode") if isinstance(res.data, dict) else None
             rec.tick(kind="error", status=res.status, error=res.error, response=res.data)
@@ -100,6 +101,7 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int, exit_on_round_
             print(f"стратегия упала на ходу {a.turn}: {e!r}")
             cmds, recall = [], False
         calc_ms = (time.monotonic() - got_at) * 1000
+        calc_cpu_ms = (time.process_time() - got_cpu) * 1000
         if not cmds and not recall:
             # пустой ход сервер отклоняет («empty command»): не тратим запрос
             last_sent = (a.round_id, a.turn)
@@ -109,6 +111,7 @@ def play(api: DatsEscapeApi, strategy, rec: Recorder, turns: int, exit_on_round_
         mres = api.move(a.round_id, a.turn, cmds, recall=recall)
         errors = mres.data.get("errors") if isinstance(mres.data, dict) else None
         rec.tick(kind="tick", round=a.round_id, turn=a.turn, calc_ms=round(calc_ms, 1),
+                 calc_cpu_ms=round(calc_cpu_ms, 1),
                  api_ms=round(res.elapsed_ms + mres.elapsed_ms, 1), status=mres.status,
                  error=mres.error or (str(errors) if errors else None),
                  mice=len(a.mice), coins_carried=sum(m.coins for m in a.mice),

@@ -59,6 +59,7 @@ def summarize(run: Path) -> dict:
         "deaths": deaths, "trap_events": dict(trap), "evacuated_mice_guess": evac,
         "dash_commands": dashes, "coin_cells_seen": len(coins_seen), "max_coins_carried": max_carried,
         "calc_ms_max": max((t.get("calc_ms") or 0 for t in ticks), default=0),
+        "calc_cpu_ms_max": max((t["calc_cpu_ms"] for t in ticks if "calc_cpu_ms" in t), default=None),
     }
 
 
