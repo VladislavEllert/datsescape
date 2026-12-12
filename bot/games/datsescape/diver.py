@@ -22,7 +22,8 @@
    (выход — зона 5×5, сработает, только если закончить ход на ней).
 7. Ведущий идёт к фронтиру, взвешивая путь и расстояние до центра. В пределах одной группы
    здоровья мышь без монет ведёт колонну по новым клеткам, прикрывая носителей монет.
-   Остальные идут за ней преимущественно по уже пройденным клеткам (новая клетка стоит 10).
+   Остальные идут за ней преимущественно по уже пройденным клеткам. Для носителя
+   с 50 HP или меньше непроверенная клетка стоит 18 вместо 10.
 
 `diver_split`: три мыши ныряют, две охотятся по v4 `hunter`. Когда ныряльщиков не осталось,
 охотники ныряют сами (новый отряд появится только после гибели всех).
@@ -41,6 +42,7 @@ from bot.games.datsescape.world import World, path_to
 DIVERS = 5
 LEAD_NEW_COST = 2       # ведущий: новая клетка против 1 за пройденную
 FOLLOW_NEW_COST = 10    # колонна: почти только по пройденным клеткам
+CARRIER_NEW_COST = 18   # раненый носитель может погибнуть от одного люка
 LEAD_SEARCH = 600      # дальний фронтир конкурирует с ближним даже при небольшом продвижении
 FOLLOW_SEARCH = 300
 CENTER_W = 5.0          # вес евклидова расстояния до центра при выборе фронтира
@@ -261,8 +263,9 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
                 lead_goal = m.pos
             continue
         avoid = (avoid_base | world.own_spawn) - {m.pos}
+        follow_new_cost = CARRIER_NEW_COST if m.coins and m.hp <= 50 else FOLLOW_NEW_COST
         parent, cost = world.dijkstra(m.pos, avoid=avoid_walk - {m.pos}, penalty=penalty,
-                                      new_cost=LEAD_NEW_COST if is_lead else FOLLOW_NEW_COST,
+                                      new_cost=LEAD_NEW_COST if is_lead else follow_new_cost,
                                       max_cost=LEAD_SEARCH if is_lead else FOLLOW_SEARCH)
         bad = stop | taken
         goal = None
