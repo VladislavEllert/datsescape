@@ -273,3 +273,15 @@ def test_center_from_map_size():
     assert w.center() == (440, 440)
     w.update(parse_arena({**RAW, "turnNo": 126, "size": [823, 823]}))
     assert w.center() == (411, 411)
+
+
+def test_teleport_under_mouse_uses_previous_tick_only():
+    for gap in (1, 2):
+        world = World()
+        world.update(parse_arena(RAW))
+        move = {"mouseId": "m1", "reason": "teleport", "steps": 0, "position": [7, 1]}
+        mouse = dict(RAW["mice"][0], position=[7, 1])
+        arena = parse_arena(dict(RAW, turnNo=125 + gap, mice=[mouse], moves=[move]))
+        world.update(arena)
+        world.note_moves(arena.moves, [])
+        assert world.hazards == ({(1, 1)} if gap == 1 else set())

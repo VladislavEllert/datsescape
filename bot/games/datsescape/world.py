@@ -76,6 +76,15 @@ class World:
             if ev.get("type") in ("hatch", "teleport") and ev.get("position"):
                 p = ev["position"]
                 self.hazards.add((int(p[0]), int(p[1])))
+        # При телепортации до движения position уже указывает выход.
+        # Вход известен только при наличии снимка непосредственно перед ходом.
+        if a.turn == self.turn + 1:
+            for move in a.moves:
+                if move.get("reason") == "teleport" and move.get("steps") == 0:
+                    entry = self.last_pos.get(move.get("mouseId"))
+                    if entry is not None:
+                        self.hazards.add(entry)
+                        self.hazard_turn[entry] = a.turn
         self.turn = a.turn
         # шары, ушедшие из обзора, ещё катятся: помним 3 хода (test-2..4: 39 из 68 ударов
         # шаром пришли от шаров, которых в прошлом ходу не было видно)
