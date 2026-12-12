@@ -15,3 +15,7 @@ Python 3.12+, requests, numpy, scipy (`linear_sum_assignment`), numba (BFS на 
 ## Команды и окружение
 `.env` (не в git): `DATS_TOKEN`, `DATS_BASE_URL` (HTTP быстрее HTTPS, так советуют организаторы), `DATS_AUTH_HEADER` (`X-Auth-Token`). Шаблон — `.env.example`.
 Команды — в `AGENTS.md`.
+
+## Перенос DatsEscape
+
+Супервизор на маке выбирает самый старший тег v* по номеру и распаковывает его в .live/. Код main может опережать тег. Сжатые записи доступны через bench.round_summary. В реплее карта восстанавливается по реально отправленным командам соседних ходов. Временный наблюдатель Astra жил вне репозитория и остановлен. scripts/codex_watch.sh реагирует только на owner codex. Настройки CLI, .env и .venv локальные. Для новой сессии см. [continue.md](continue.md).
