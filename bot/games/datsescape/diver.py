@@ -15,7 +15,8 @@
 Ход:
 1. Рывки: наборы на убийство и одиночные удары ≥30 (v6), без буста: сыр нужен на лечение.
 2. Мыши в стартовой зоне выходят из неё к центру.
-3. Лечение сыром при HP ≤ 50.
+3. Лечение при HP ≤ 50, с монетами при HP ≤ 75. Под шаром носитель сначала
+   уходит на соседнюю проверенную клетку, если она свободна и вне траектории.
 4. Выход известен: монеты рядом (если хватает ходов), затем на клетку выхода.
 5. Добыча рядом: монеты, сыр, мешки с экипировкой в пустые слоты.
 6. У центра, пока выход не найден: заканчиваем ходы на непроверенных клетках у центра
@@ -45,6 +46,7 @@ FOLLOW_NEW_COST = 10    # колонна: почти только по прой�
 CARRIER_NEW_COST = 18   # раненый носитель может погибнуть от одного люка
 LEAD_SEARCH = 600      # дальний фронтир конкурирует с ближним даже при небольшом продвижении
 FOLLOW_SEARCH = 300
+LEADER_RADIUS_BONUS = 12  # преимущество действующей ведущей в своей группе
 CENTER_W = 5.0          # вес евклидова расстояния до центра при выборе фронтира
 SWEEP_NEAR = 20         # с какого расстояния до центра ищем выход
 SWEEP_R = 10            # клетки-кандидаты выхода: по Чебышёву от оценки центра
@@ -242,7 +244,8 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
 
     def lead_key(m: Mouse):
         health_group = 2 if m.hp >= 100 else 1 if m.hp > 50 else 0
-        return health_group, not m.coins, m.id == world.leader, -dc(m.pos)
+        radius_bonus = LEADER_RADIUS_BONUS if m.id == world.leader else 0
+        return health_group, not m.coins, radius_bonus - dc(m.pos)
 
     leader = max(out, key=lead_key)
     world.leader = leader.id
@@ -257,6 +260,18 @@ def _dive(arena: Arena, world: World, divers: list[Mouse], ends: set) -> list[di
         # Шар наносит 75 урона: с грузом лучше потратить сыр до удара.
         heal_hp = 75 if m.coins else HEAL_HP
         if m.hp <= heal_hp and m.cheese > 0:
+            if m.coins and m.pos in lanes and not m.equipment.get("cap"):
+                neighbors = {(m.pos[0] + dx, m.pos[1] + dy) for dx, dy in FACING.values()}
+                escape = min(
+                    (neighbors & world.safe & world.free) - stop - avoid_walk,
+                    key=lambda cell: (dc(cell), cell),
+                    default=None,
+                )
+                if escape is not None and _go(cmds, m, [escape], stop, ends):
+                    vacated.add(m.pos)
+                    if is_lead:
+                        lead_goal = escape
+                    continue
             cmds.append(mouse_cmd(m.id, heal=1))
             ends.add(m.pos)
             if is_lead:

@@ -252,6 +252,20 @@ def test_diver_heals_coin_carrier_before_it_can_die_to_a_ball():
     assert [cmd for cmd in cmds if cmd.get("heal")] == [{"id": "carrier", "heal": 1}]
 
 
+def test_diver_leaves_the_ball_lane_before_healing():
+    from bot.games.datsescape.strategies import STRATEGIES
+
+    a = _at(100, [
+        _mouse("carrier", (3, 2), "right", hp=75, pocket={"coins": 7, "cheese": 1},
+               equipment={"belt": 1}),
+    ], traps=[{"type": "ball", "position": [1, 2], "facing": "right", "active": True}])
+    w = World()
+    _left_spawn(w, a)
+    w.safe.add((3, 3))
+    cmds, _ = STRATEGIES["diver"](a, w, time.monotonic() + 0.5)
+    assert cmds == [{"id": "carrier", "path": [[3, 3]]}]
+
+
 def test_center_from_map_size():
     # test-7: size 823 -> центр (411, 411); без size оценка уходила в (440, 440)
     w = World()
