@@ -1,0 +1,11 @@
+{
+  "game": "datsescape",
+  "strategy": "slayer",
+  "params": {
+    "build": "aa9142a",
+    "host": "windows",
+    "partial": true
+  },
+  "git_sha": "28eac7d",
+  "started_at": 1797070252.1305707
+}
