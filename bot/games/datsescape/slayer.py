@@ -343,24 +343,35 @@ class _Plan:
         return total[eid] + 0.5 * (sum(total.values()) - total[eid]), eid
 
 
-def _hit_chances(m: Mouse, e: Mouse, dmg: int) -> tuple[float, float]:
-    """(полный урон, урон 20 после разворота цели). Остаток — цель ушла своим рывком."""
-    if e.dash_cooldown or e.immunity:
-        return (1.0, 0.0) if dmg == 20 else (0.8, 0.2)
-    return (0.86, 0.0) if dmg == 20 else (0.8, 0.06)
+def _group_damage(group, facing: str) -> int:
+    """Все атакующие видят один и тот же поворот цели. Для брони берём худший случай — потерю сильнейшего удара."""
+    hits = [_hit_damage(o["m"].facing, facing) for o in group]
+    return sum(hits) - (max(hits) if group[0]["e"].equipment.get("armor") else 0)
 
 
-def _attack_gain(plan: _Plan, group) -> float:
-    """Прирост пользы от одновременных ударов по одной цели с учётом её ухода и разворота."""
+def _attack_value(plan: _Plan, group, hp: int) -> tuple[float, bool, float]:
+    """Польза, возможность добивания, вероятность полного урона или надёжного добивания."""
     e = group[0]["e"]
-    damages = sorted(o["dmg"] for o in group)
-    if e.equipment.get("armor", 0):
-        damages = damages[:-1]  # броня съест один удар, считаем худший случай
-    if not damages:
-        return 0.0
-    full, turned = _hit_chances(group[0]["m"], e, damages[-1])
-    low = sum(damages[:-1]) + 20
-    return plan.gain(e.id, sum(damages), full) + plan.gain(e.id, low, turned)
+    damage = _group_damage(group, e.facing)
+    lethal = hp > 0 and damage >= hp
+    contact = 1.0 if e.dash_cooldown else 0.86
+    if not damage:
+        return 0.0, False, 0.0
+    if lethal:
+        # В test-46/47/50 поворот с выживанием на месте виден в 48/163 уязвимых
+        # добиваний по цели на перезарядке и 20/180 по готовой цели.
+        low = min(_group_damage(group, f) for f in FACING)
+        risk = (0.29 if e.dash_cooldown else 0.11) if low < hp else 0.0
+        full = contact - risk
+        value = plan.gain(e.id, damage, full) + plan.gain(e.id, low, risk)
+        return value + 0.2 * full, True, full
+    # Для обычного размена сохраняем прежние веса.
+    hits = sorted(o["dmg"] for o in group)
+    if e.equipment.get("armor"):
+        hits.pop()
+    full = contact if hits[-1] == 20 else 0.8
+    low = sum(hits[:-1]) + 20
+    return plan.gain(e.id, damage, full) + plan.gain(e.id, low, contact - full), False, full
 
 
 def _choose_attacks(plan: _Plan, options: list[dict], idle: dict[str, float], in_spawn: set) -> list[dict]:
@@ -391,23 +402,18 @@ def _choose_attacks(plan: _Plan, options: list[dict], idle: dict[str, float], in
                         continue
                     e = group[0]["e"]
                     hp = min((h for h in plan.hp[e.id] if h > 0), default=0)
-                    damages = sorted(o["dmg"] for o in group)
-                    lethal = hp > 0 and sum(damages[:-1] if e.equipment.get("armor") else damages) >= hp
+                    value, lethal, full = _attack_value(plan, group, hp)
                     if not lethal and any(o["m"].id in in_spawn or o["boost"] or o["m"].immunity > 2
                                           for o in group):
                         continue
-                    score = _attack_gain(plan, group) - sum(o["cost"] for o in group)
-                    if lethal:
-                        score += 0.2
+                    score = value - sum(o["cost"] for o in group)
                     if score > 0 and (best is None or score > best[0]):
-                        best = (score, group, lethal)
+                        best = (score, group, lethal, full)
         if best is None:
             return chosen
-        _, group, lethal = best
+        _, group, lethal, full = best
         e = group[0]["e"]
-        full, _ = _hit_chances(group[0]["m"], e, max(o["dmg"] for o in group))
-        damages = sorted(o["dmg"] for o in group)
-        plan.hit(e.id, sum(damages[:-1] if e.equipment.get("armor") else damages), full)
+        plan.hit(e.id, _group_damage(group, e.facing), full)
         for o in group:
             o["lethal"] = lethal
             chosen.append(o)

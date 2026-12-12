@@ -4,6 +4,30 @@ from bot.games.datsescape.slayer import _restart_pays
 from bot.games.datsescape.world import World
 
 
+def test_joint_dash_covers_enemy_turn_in_test50():
+    """На ходу 309 противник повернулся и пережил одиночный удар с 30 HP."""
+    from pathlib import Path
+
+    from bench.replay_check import replay_states
+    from bench.round_summary import load
+    from bench.slayer_finishes import finishes
+    from bot.games.datsescape.strategies import _hit_damage
+
+    run = Path(__file__).resolve().parents[1] / "runs/20261212-162400-datsescape-slayer"
+    _, rows = load(run)
+    sample = [t for t in rows if t.get("turn") in (309, 310)]
+    assert finishes(sample)["cooling_turned"] == 1
+    assert not finishes(sample[:1])
+    a, w = next((a, w) for a, w in replay_states(rows) if a.turn == 309)
+    target = next(e for e in a.enemies if e.id == "5b356dfbf2b387c320956270657c0444")
+    assert target.hp == 50 and target.dash_cooldown == 1
+    cmds, recall = STRATEGIES["slayer"](a, w, 0.0)
+    attackers = {c["id"] for c in cmds if c.get("target") == target.id}
+    assert not recall and len(attackers) == 2
+    for facing in FACING:
+        assert sum(_hit_damage(m.facing, facing) for m in a.mice if m.id in attackers) >= target.hp
+
+
 def test_test48_recall_threshold_with_expired_forecast_budget():
     """Реальные снимки отказа тройке и принятого отзыва двойки."""
     from pathlib import Path
