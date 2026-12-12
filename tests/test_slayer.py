@@ -41,7 +41,7 @@ def far(n):
 def test_small_squad_recalls_at_once_and_full_squad_never():
     assert play(World(), arena(100, far(2)))[1]
     assert play(World(), arena(100, far(1)))[1]
-    assert play(World(), arena(100, far(3)))[1]
+    assert not play(World(), arena(100, far(3)))[1]
     assert not play(World(), arena(100, far(4)))[1]
     assert not play(World(), arena(892, far(1)))[1]
 
@@ -58,21 +58,26 @@ def ask(w, turn, n, reply=(200, None)):
 def test_refused_recall_of_three_does_not_block_recall_of_two():
     for reply in ((200, None), (400, ["recall is not allowed"])):
         w = World()
+        w.update(arena(99, far(3)))
+        w.recall_limit = 3  # старый порог, проверяем защиту при отказе
         assert ask(w, 100, 3, reply)
         assert not any(ask(w, turn, 3) for turn in range(101, 140))
         assert ask(w, 140, 2)
     # Отказ и гибель мыши в одном ходу: просим снова сразу.
     w = World()
+    w.update(arena(99, far(3)))
+    w.recall_limit = 3
     assert ask(w, 100, 3) and ask(w, 101, 2)
     # Новый раунд — новая проверка.
     a = arena(100, far(3))
     a.round_id = "next"
-    assert play(w, a)[1]
+    assert not play(w, a)[1]
+    assert w.recall_limit == 2
 
 
 def test_late_or_lost_recall_is_repeated_at_once():
     late = (200, ["command is for turn 100, the current turn is 101"])
-    for n in (1, 3):
+    for n in (1, 2):
         for reply in (late, (0, None)):
             w = World()
             assert ask(w, 100, n, reply)

@@ -45,7 +45,7 @@ class World:
         self.recall_failures = 0
         self.recall_until = 0
         self.recall_wait = 0
-        self.recall_limit = 3  # при скольких мышах просим отзыв; после отказа тройке — 2 до конца раунда
+        self.recall_limit = 2  # test-48/49: recall needs fewer than 3 active mice
         # ответ сервера на запрос отзыва (ход, статус, ошибки), пишет run.py
         self.recall_reply: tuple[int, int, list | None] | None = None
         self.score = 0         # оценка своих очков: убийства минус штрафы
