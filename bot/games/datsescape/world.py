@@ -37,6 +37,7 @@ class World:
         self.blocked_goal: dict[Cell, int] = {}  # цель -> ход, до которого её не выбираем
         self.last_pos: dict[str, Cell] = {}
         self.turn = 0
+        self.spawn_immunity = 5  # старые записи до изменения баланса
         self._center: Cell | None = None
         self._radius: float | None = None
         # v4: клетки, по которым уже прошла мышь (наша или чужая) и не попала в люк.
@@ -137,8 +138,10 @@ class World:
             else:
                 self.safe.add(m.pos)
         walked = {str(d.get("id")): d.get("walked") or [] for d in a.raw.get("enemy") or []}
+        if len(a.mice) > 5 or any(m.immunity > 5 for m in a.mice + a.enemies):
+            self.spawn_immunity = 8
         for e in a.enemies:
-            if e.immunity >= 4:  # только что вышел из спавна: точка у края карты
+            if e.immunity >= self.spawn_immunity - 1:  # первые два хода у края карты
                 self.edge_pts.add(e.pos)
             self.enemy_trail[e.pos] = a.turn
             for c in walked.get(e.id, [])[:-1]:  # последняя клетка может быть люком, на котором он встал

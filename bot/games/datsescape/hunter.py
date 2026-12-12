@@ -163,11 +163,33 @@ def _plan_dashes(options: list[dict], in_spawn: set) -> list[dict]:
     return chosen
 
 
+def _carriers(arena: Arena, world: World) -> set[str]:
+    """Два постоянных места на поход. При потерях не отрываем охотников от боя."""
+    ids = set()
+    for m in sorted(arena.mice, key=lambda m: (-m.coins, -m.speed, m.id)):
+        turn = world.first_seen[m.id][0]
+        key = (m.id, turn)
+        if key not in world.roles:
+            count = sum(t == turn and role == "carry" for (_, t), role in world.roles.items())
+            world.roles[key] = "carry" if count < 2 else "hunt"
+        if world.roles[key] == "carry":
+            ids.add(m.id)
+    if len(ids) == len(arena.mice):
+        return {m.id for m in arena.mice if m.coins}
+    return ids
+
+
+def hybrid(arena: Arena, world: World, deadline: float) -> tuple[list[dict], bool]:
+    return hunter(arena, world, deadline, carriers=_carriers(arena, world))
+
+
 def hunter(arena: Arena, world: World, deadline: float,
-           extra_occupied: frozenset | set = frozenset()) -> tuple[list[dict], bool]:
+           extra_occupied: frozenset | set = frozenset(), *,
+           carriers: set[str] | None = None) -> tuple[list[dict], bool]:
     """extra_occupied — клетки других наших мышей, которых нет в arena.mice (v5 diver_split)."""
-    if world.exit:  # выход найден: старая логика сдачи монет
+    if world.exit and carriers is None:  # выход найден: старая логика сдачи монет
         return runner(arena, world, deadline)
+    carriers = carriers or set()
     cmds: list[dict] = []
     lanes = _ball_lanes(arena, world)
     occupied = {e.pos for e in arena.enemies} | {m.pos for m in arena.mice} | set(extra_occupied)
@@ -175,13 +197,16 @@ def hunter(arena: Arena, world: World, deadline: float,
     # 1. рывки (в свою стартовую зону снаружи не войти, люки и телепорты обходим)
     options = []
     for m in arena.mice:
+        if m.id in carriers and m.coins:
+            continue
         blocked = world.hazards | world.spawn
         if m.id not in in_spawn:
             blocked = blocked | world.own_spawn
         options += _dash_options(m, arena, world, occupied, lanes, blocked)
     done: set = set()
     ends: set = set()
-    for o in _plan_dashes(options, in_spawn):  # из спавна бьём только в составе убийства
+    # Пустые сборщики и мыши в спавне участвуют только в добивании.
+    for o in _plan_dashes(options, in_spawn | carriers):
         cmds.append(mouse_cmd(o["m"].id, path=o["path"], target=o["e"].id, boost=o["boost"]))
         done.add(o["m"].id)
         ends.add(o["end"])
@@ -195,7 +220,7 @@ def hunter(arena: Arena, world: World, deadline: float,
     goals: list = []
     avoid_base = world.hazards | lanes | world.spawn
     for m in sorted(arena.mice, key=lambda m: (m.dash_cooldown, m.id)):
-        if m.id in done:
+        if m.id in done or m.id in carriers:
             continue
         mine = m.id in in_spawn
         avoid = avoid_base - {m.pos}
@@ -272,6 +297,10 @@ def hunter(arena: Arena, world: World, deadline: float,
                 continue
         ends.add(m.pos)
         _face_enemy(cmds, m, arena.enemies)
+    if carriers - done:
+        from bot.games.datsescape.courier import _route
+        delivery, _ = _route(arena, world, True, carriers=carriers - done, reserved=ends)
+        cmds.extend(delivery)
     return cmds, False
 
 

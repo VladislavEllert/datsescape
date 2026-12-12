@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from bot.core.client import GameClient
 from bot.core.recorder import Recorder
@@ -24,19 +25,29 @@ NO_GAME = 23
 CHAMPION_FILE = Path(__file__).with_name("CHAMPION")  # имя стратегии по умолчанию
 
 
+def default_strategy(base_url: str) -> str:
+    trial = CHAMPION_FILE.with_name("TEST_STRATEGY")
+    if urlsplit(base_url).hostname == "games-test.datsteam.dev" and trial.exists():
+        return trial.read_text().strip()
+    return CHAMPION_FILE.read_text().strip() if CHAMPION_FILE.exists() else "explore"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    default = CHAMPION_FILE.read_text().strip() if CHAMPION_FILE.exists() else "explore"
-    ap.add_argument("--strategy", default=default, choices=sorted(STRATEGIES))
+    ap.add_argument("--strategy", choices=sorted(STRATEGIES))
     ap.add_argument("--exit-on-round-end", action="store_true",
                     help="выйти, когда сыгранный раунд закончился (для scripts/bot_supervisor.sh)")
     ap.add_argument("--turns", type=int, default=0, help="0 = бесконечно")
     ap.add_argument("--dry", action="store_true", help="получить арену и расписание и выйти")
     args = ap.parse_args()
 
-    api = DatsEscapeApi(GameClient(retries=1, timeout=1.5, rate_limit=3))
+    client = GameClient(retries=1, timeout=1.5, rate_limit=3)
+    api = DatsEscapeApi(client)
     if args.dry:
         return dry(api)
+    args.strategy = args.strategy or default_strategy(client.base_url)
+    if args.strategy not in STRATEGIES:
+        ap.error(f"Unknown strategy: {args.strategy}")
     rec = Recorder("datsescape", args.strategy)
     print(f"run: {rec.dir}")
     try:

@@ -84,7 +84,8 @@ def _safe_leg(world, m, path, lanes, stop):
     return leg[:i]
 
 
-def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], bool]:
+def _route(arena: Arena, world: World, collect_bags: bool, *,
+           carriers: set[str] | None = None, reserved=()) -> tuple[list[dict], bool]:
     from bot.games.datsescape.strategies import _ball_lanes
     from bot.games.datsescape.hunter import _go, _open_path
 
@@ -121,7 +122,7 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
     occupied = {m.pos for m in arena.mice} | {e.pos for e in arena.enemies}
     occupied.update(c for c, until in world.blocked_goal.items() if until > arena.turn)
     targets = set()
-    ends = set()
+    ends = set(reserved)
     cmds = []
     plans = []
 
@@ -131,6 +132,8 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
 
     # Здоровые разведчики без груза первыми резервируют направления.
     for m in sorted(arena.mice, key=lambda mouse: (mouse.coins, -mouse.hp, mouse.id)):
+        if carriers is not None and m.id not in carriers:
+            continue
         stop = (occupied - {m.pos}) | ends
         if world.in_spawn(m.id):
             path = _open_path(world, m.pos, center, lanes | world.spawn | world.hazards)
@@ -143,6 +146,10 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
             continue
         fragile = m.hp <= 50 and not m.equipment.get("cap")
         avoid = blocked.copy()
+        if carriers is not None:
+            # Route around the squad instead of losing the entire move in a queue.
+            avoid.update(occupied - {m.pos})
+            avoid.update(ends)
         if fragile:
             avoid.update(c for c in world.hazards if arena.turn - world.hazard_turn.get(c, -99) > 3)
         new_cost = 3 if fragile else 1

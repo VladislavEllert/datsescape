@@ -31,7 +31,7 @@ VIEW = 7
 
 
 class Sim:
-    def __init__(self, run: Path, seed: int):
+    def __init__(self, run: Path, seed: int, seven: bool = False):
         _, rows = load(run)
         ticks = [t for t in rows if t.get("kind") == "tick"]
         self.free, self.walls, self.coins = set(), set(), {}
@@ -48,7 +48,7 @@ class Sim:
         for t in ticks:
             ids = {m["id"]: tuple(m["position"]) for m in t["arena"].get("mice") or []}
             jump = any(abs(p[0] - prev[i][0]) + abs(p[1] - prev[i][1]) > 15 for i, p in ids.items() if i in prev)
-            if len(ids) == 5 and (not prev or jump):
+            if len(ids) in (5, 7) and (not prev or jump):
                 self.spawns.append(sorted(ids.values()))
             prev = ids
         rnd = random.Random(seed)
@@ -88,6 +88,18 @@ class Sim:
                       "hatch_old": 0}
         self.walked: set = set()
         self.center = (455, 455)
+        if seven:
+            # Extend legacy spawns using the nearest traversable tiles.
+            for sp in self.spawns:
+                if len(sp) == 7:
+                    continue
+                x, y = sp[0]
+                nearby = [(i, j) for i in range(x-5, x+6) for j in range(y-5, y+6)
+                          if (i, j) in self.free and (i, j) not in sp]
+                nearby.sort(key=lambda c: sum(math.dist(c, p) for p in sp))
+                if len(nearby) < 2:
+                    raise ValueError("Cannot expand spawn")
+                sp.extend(nearby[:2])
         self.spawn_trip()
 
     def spawn_trip(self):
@@ -198,8 +210,8 @@ class Sim:
         return moves
 
 
-def run_sim(strategy: str, run: Path, turns: int, seed: int) -> dict:
-    sim = Sim(run, seed)
+def run_sim(strategy: str, run: Path, turns: int, seed: int, seven: bool = False) -> dict:
+    sim = Sim(run, seed, seven)
     world, moves, last = World(), [], []
     fn = STRATEGIES[strategy]
     # врагов в симуляторе нет, а центр в игре оценивается по их спавнам: даём точки спавнов
@@ -232,10 +244,11 @@ def main() -> None:
     ap.add_argument("--run", default="runs/20261211-230747-datsescape-runner_hunt")
     ap.add_argument("--turns", type=int, default=600)
     ap.add_argument("--seeds", type=int, default=3)
+    ap.add_argument("--seven", action="store_true", help="Expand legacy squads to seven mice")
     args = ap.parse_args()
     for seed in range(args.seeds):
         print(json.dumps({"strategy": args.strategy, "seed": seed,
-                          **run_sim(args.strategy, Path(args.run), args.turns, seed)}))
+                          **run_sim(args.strategy, Path(args.run), args.turns, seed, args.seven)}))
 
 
 if __name__ == "__main__":
