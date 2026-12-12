@@ -18,6 +18,21 @@ from bot.games.datsescape.strategies import STRATEGIES
 from bot.games.datsescape.world import World
 
 
+def replay_states(rows):
+    """Результаты moves относятся только к реально отправленным командам."""
+    world = World()
+    last = []
+    for t in rows:
+        if t.get("kind") != "tick":
+            continue
+        a = parse_arena(t["arena"])
+        consecutive = a.round_id == world.round_id and a.turn == world.turn + 1
+        world.update(a)
+        world.note_moves(a.moves, last if consecutive else [])
+        last = t.get("commands") or []
+        yield a, world
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--strategy", default=(Path("bot/games/datsescape/CHAMPION").read_text().strip()))
@@ -25,16 +40,11 @@ def main() -> int:
     args = ap.parse_args()
     strategy = STRATEGIES[args.strategy]
     runs = sorted(Path("runs").glob("*datsescape*"))[-args.runs:]
-    world, last, n, bad, errors, max_ms, dashes = World(), [], 0, 0, 0, 0.0, 0
+    n, bad, errors, max_ms, dashes = 0, 0, 0, 0.0, 0
     bad_dash = bent = kill_dash = 0
     for run in runs:
         _, rows = load(run)
-        for t in rows:
-            if t.get("kind") != "tick":
-                continue
-            a = parse_arena(t["arena"])
-            world.update(a)
-            world.note_moves(a.moves, last)
+        for a, world in replay_states(rows):
             t0 = time.perf_counter()
             try:
                 cmds, _ = strategy(a, world, time.monotonic() + 0.9)
@@ -70,7 +80,7 @@ def main() -> int:
                         same = m.facing == e.facing
                         opp = d == (-FACING[e.facing][0], -FACING[e.facing][1])
                         kill_dash += (50 if same else 20 if opp else 30) >= e.hp
-            last, n = cmds, n + 1
+            n += 1
     print(json.dumps({"strategy": args.strategy, "runs": [r.name for r in runs], "turns": n,
                       "bad_paths": bad, "bad_dash": bad_dash, "errors": errors, "dash_cmds": dashes,
                       "bent_dash": bent, "kill_dash_single": kill_dash, "max_ms": round(max_ms, 1)}))

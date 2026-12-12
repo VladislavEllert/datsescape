@@ -342,3 +342,16 @@ def test_scavenger_tracks_pickups_per_mouse_and_bag():
     assert step(7, "a", 1)[0]["path"][-1] == list(cell)
     step(8, "a", 3)
     assert step(21, "a", 1)[0]["path"][-1] == list(cell)
+
+
+def test_replay_maps_wall_to_recorded_path_only_on_adjacent_turns():
+    from bench.replay_check import replay_states
+
+    move = {"mouseId": "m1", "reason": "wall", "steps": 0}
+    rows = [{"kind": "tick", "arena": dict(RAW, turnNo=turn, moves=[move]),
+             "commands": [mouse_cmd("m1", path=[cell])]}
+            for turn, cell in [(1, (2, 1)), (2, (1, 2)), (4, (1, 2))]]
+    states = replay_states(rows)
+    assert (2, 1) not in next(states)[1].walls
+    assert (2, 1) in next(states)[1].walls
+    assert (1, 2) not in next(states)[1].walls
