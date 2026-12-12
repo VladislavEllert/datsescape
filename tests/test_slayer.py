@@ -299,3 +299,21 @@ def test_early_strike_gives_up_immunity_only_when_it_pays():
 
     assert target("right")
     assert not target("left")
+
+
+def test_dash_reaches_eleven_cells_after_balance_change():
+    """Враг в 12 клетках по прямой: 11 шагов рывка и удар. На 13 клетках уже не достаём."""
+    from bot.games.datsescape.hunter import _dash_options
+
+    def options(distance):
+        foe = mouse("e", (3 + distance, 10), "right", seenBy=["1"])
+        a = arena(20, [mouse(1, (3, 10), speed=8)], [foe])
+        w = World()
+        w.update(a)
+        return _dash_options(a.mice[0], a, w, {(3, 10), foe_pos(foe)}, set(), set())
+
+    def foe_pos(foe):
+        return tuple(foe["position"])
+
+    assert [(o["steps"], o["boost"]) for o in options(12)] == [(11, False)]
+    assert not options(13)
