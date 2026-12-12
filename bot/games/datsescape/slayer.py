@@ -53,6 +53,7 @@ KEEP_AWAY = 5         # на перезарядке держимся не бли
 DASH_COST = 0.02
 IDLE_SHARE = 0.6      # ожидание выгоднее удара, только если подготовка заметно лучше
 STUCK_TURNS = 5
+SEND_RESERVE = 0.56  # test-51: 15 из 21 команд при nextTurnIn < 0,8 с опоздали
 CALC_LIMIT = 0.24     # с на прогнозы, остальное оставляем на статическую оценку и патруль
 
 # Вероятность, что мы добьём врага с таким HP за 8 ходов, если не бить сейчас.
@@ -625,7 +626,9 @@ def _walk(cmds: list, m: Mouse, path: list, stop: set, ends: set) -> bool:
 def _act(arena: Arena, world: World, deadline: float, attack: bool = True,
          trade: bool = False) -> tuple[list[dict], float, list[dict]]:
     """Команды хода, польза лучшего добивания следующим ходом и назначенные рывки."""
-    limit = min(deadline - 0.1, time.monotonic() + CALC_LIMIT)
+    # Поздний снимок: сокращаем только прогноз, оставляем время на сам ход и отправку.
+    budget = min(CALC_LIMIT, max(0.0, arena.next_turn_in - SEND_RESERVE))
+    limit = min(deadline - 0.1, time.monotonic() + budget)
     lanes = _ball_lanes(arena, world)
     in_spawn = {m.id for m in arena.mice if world.in_spawn(m.id)}
     ours = [m for m in arena.mice if m.id not in in_spawn]
