@@ -62,7 +62,9 @@ def _route(arena: Arena, world: World, collect_bags: bool) -> tuple[list[dict], 
             _go(cmds, m, path, stop, ends)
             continue
         if m.hp <= 75 and m.cheese and m.pos not in lanes:
-            cmds.append(mouse_cmd(m.id, heal=1))
+            # С 25 HP один кусок оставляет ровно 75 HP, удар шара смертелен.
+            pieces = min(m.cheese, 2 if m.hp < 50 else 1)
+            cmds.append(mouse_cmd(m.id, heal=pieces))
             continue
         fragile = m.hp <= 50 and not m.equipment.get("cap")
         avoid = blocked.copy()

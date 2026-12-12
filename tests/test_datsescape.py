@@ -302,3 +302,17 @@ def test_scavenger_targets_hidden_bag_and_forgets_empty_cell():
     world.update(arena)
     strategy(arena, world, time.monotonic() + 0.5)
     assert not world.hidden_bags
+
+
+def test_delivery_heals_in_one_turn_with_available_cheese():
+    from bot.games.datsescape.strategies import STRATEGIES
+
+    for name in ("courier", "scavenger"):
+        for hp, cheese, expected in ((25, 2, 2), (25, 1, 1), (50, 2, 1), (75, 2, 1)):
+            mouse = dict(RAW["mice"][0], hp=hp, pocket={"coins": 5, "cheese": cheese})
+            arena = parse_arena(dict(RAW, size=[823, 823], mice=[mouse]))
+            world = World()
+            world.update(arena)
+            world.left_spawn.add("m1")
+            cmds, _ = STRATEGIES[name](arena, world, time.monotonic() + 0.5)
+            assert cmds == [{"id": "m1", "heal": expected}]
